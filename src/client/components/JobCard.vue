@@ -1,10 +1,20 @@
 <template>
   <BaseCard class="job-card">
     <router-link :to="cardLink">
-      <h3>{{ job.title }}</h3>
-      <p class="company-name">{{ job.company }}</p>
-      <p class="job-location">{{ job.location }}</p>
-      <div class="job-skills">
+      <div class="job-card-head">
+        <h3>{{ job.title }}</h3>
+        <span v-if="job.status && job.status !== 'open'" class="status-tag" :class="job.status">
+          {{ statusLabel(job.status) }}
+        </span>
+      </div>
+      <p class="company-name">{{ job.company_name }}</p>
+      <p class="job-meta">
+        <span v-if="job.location">{{ job.location }}</span>
+        <span v-if="job.modality">· {{ modalityLabel(job.modality) }}</span>
+        <span v-if="job.seniority">· {{ seniorityLabel(job.seniority) }}</span>
+      </p>
+      <p v-if="salary" class="job-salary">{{ salary }}</p>
+      <div v-if="job.skills && job.skills.length" class="job-skills">
         <span v-for="skill in job.skills" :key="skill" class="skill-tag">{{ skill }}</span>
       </div>
     </router-link>
@@ -13,6 +23,7 @@
 
 <script>
 import BaseCard from './BaseCard.vue';
+import { statusLabel, modalityLabel, seniorityLabel, formatSalary } from '../utils/format';
 
 export default {
   name: 'JobCard',
@@ -31,12 +42,14 @@ export default {
   },
   computed: {
     cardLink() {
-      if (this.customLink) {
-        return this.customLink;
-      }
-      return { name: 'JobDetails', params: { id: this.job.id } };
+      if (this.customLink) return this.customLink;
+      return { name: 'JobDetails', params: { id: this.job.job_id } };
+    },
+    salary() {
+      return formatSalary(this.job.salary_min, this.job.salary_max, this.job.currency);
     },
   },
+  methods: { statusLabel, modalityLabel, seniorityLabel },
 };
 </script>
 
@@ -47,7 +60,7 @@ export default {
 }
 
 .job-card:hover {
-  transform: translateY(-5px);
+  transform: translateY(-4px);
   box-shadow: 0 6px 16px var(--color-card-shadow);
 }
 
@@ -57,9 +70,16 @@ export default {
   text-decoration: none;
 }
 
+.job-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .job-card h3 {
-  font-size: 1.25rem;
-  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+  margin-bottom: 0.4rem;
   color: var(--color-primary);
 }
 
@@ -68,24 +88,30 @@ export default {
   margin-bottom: 0.25rem;
 }
 
-.job-card .job-location {
-  font-size: 0.9rem;
+.job-card .job-meta {
+  font-size: 0.85rem;
   color: var(--color-text);
-  opacity: 0.8;
-  margin-bottom: 1rem;
+  opacity: 0.75;
+  margin-bottom: 0.25rem;
+}
+
+.job-card .job-salary {
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
 }
 
 .job-skills {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .skill-tag {
   background-color: var(--color-border);
   color: var(--color-text);
-  padding: 0.3rem 0.7rem;
+  padding: 0.2rem 0.6rem;
   border-radius: 5px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 </style>

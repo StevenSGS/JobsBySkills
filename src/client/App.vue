@@ -4,21 +4,20 @@
     <main class="main-content">
       <router-view />
     </main>
+    <ColdStartNotice />
   </div>
 </template>
 
 <script>
 import Navbar from './components/Navbar.vue';
-import authStore from './store/authStore';
+import ColdStartNotice from './components/ColdStartNotice.vue';
 
 export default {
   name: 'App',
   components: {
     Navbar,
+    ColdStartNotice,
   },
-  mounted() {
-    authStore.methods.initializeStore();
-  }
 };
 </script>
 

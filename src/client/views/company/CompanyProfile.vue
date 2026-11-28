@@ -1,100 +1,58 @@
 <template>
   <div class="company-profile-view container">
-   
-    <p v-if="isLoading" class="loading-message">
-      Cargando perfil de la empresa...
-    </p>
+    <LoadState :loading="loading" :error="error" loading-text="cargando el perfil de la empresa..." retry @retry="load" />
 
-    
-    <BaseCard v-else-if="company">
+    <BaseCard v-if="!loading && company">
       <div class="company-header">
-        <div class="company-header-text">
+        <div>
           <h1>{{ company.name }}</h1>
           <p class="company-location">{{ company.location }}</p>
-          <p class="company-industry">
-            <strong>Sector:</strong> {{ company.industry }}
-          </p>
           <div class="company-tags">
-            <span class="tag">{{ company.size }}</span>
-            <span class="tag" v-if="company.founded">
-              Fundada en {{ company.founded }}
-            </span>
+            <span v-if="company.industry" class="tag">{{ company.industry }}</span>
+            <span v-if="company.company_size" class="tag">{{ company.company_size }} empleados</span>
+            <span v-if="company.founded" class="tag">Fundada en {{ company.founded }}</span>
           </div>
           <div class="company-actions">
-           <BaseButton 
-             :key="isOwner ? 'owner' : 'visitor'"
-             v-if="isOwner || company.website"
-             :type="isOwner ? 'secondary' : 'primary'" 
-             @click="handleAction"
-           >
-             {{ isOwner ? 'Editar Perfil' : 'Visitar Sitio Web' }}
-           </BaseButton>
-           <BaseButton 
-             v-if="isOwner"
-             type="primary"
-             @click="$router.push('/company/request/new')"
-             style="margin-left: 0.5rem;"
-           >
-             Publicar Solicitud
-           </BaseButton>
+            <a v-if="company.website" :href="company.website" target="_blank" rel="noopener noreferrer">
+              <BaseButton type="secondary">Sitio web</BaseButton>
+            </a>
+            <template v-if="isOwner">
+              <router-link to="/company/edit">
+                <BaseButton type="secondary">Editar perfil</BaseButton>
+              </router-link>
+              <router-link to="/company/request/new">
+                <BaseButton type="primary">Publicar oferta</BaseButton>
+              </router-link>
+            </template>
           </div>
         </div>
       </div>
 
       <div class="company-description">
-        <h3>Sobre Nosotros</h3>
-        <p>{{ company.description }}</p>
+        <h2 class="section-heading">Sobre nosotros</h2>
+        <p>{{ company.description || 'La empresa no añadió descripción.' }}</p>
       </div>
 
-      <div class="company-extra-info" v-if="company.values && company.values.length > 0">
-        <h3>Nuestros Valores</h3>
+      <div v-if="values.length" class="company-values">
+        <h2 class="section-heading">Nuestros valores</h2>
         <ul>
-          <li v-for="(value, index) in company.values" :key="index">
-            {{ value }}
-          </li>
+          <li v-for="value in values" :key="value.value_id">{{ value.value_text }}</li>
         </ul>
       </div>
 
       <div class="company-jobs-section">
-        <h3>Ofertas de empleo en {{ company.name }}</h3>
-
-        <div v-if="companyJobs.length" class="job-list">
+        <h2 class="section-heading">Ofertas en {{ company.name }}</h2>
+        <div v-if="jobs.length" class="job-list">
           <JobCard
-            v-for="job in companyJobs"
-            :key="job.id"
+            v-for="job in jobs"
+            :key="job.job_id"
             :job="job"
-            :customLink="isOwner ? `/company/request/${job.id}` : `/job/${job.id}`"
+            :custom-link="isOwner ? `/company/request/${job.job_id}` : `/job/${job.job_id}`"
           />
         </div>
-
-        <p v-else class="no-jobs-message">
-          Esta empresa aún no tiene ofertas publicadas.
-        </p>
-      </div>
-      
-      <div v-if="isOwner" class="danger-zone">
-        <h3>Zona de Peligro</h3>
-        <p class="danger-warning">Esta acción eliminará permanentemente el perfil de la empresa y todas las solicitudes de empleo asociadas.</p>
-        <BaseButton type="danger" @click="confirmDeleteCompany">Eliminar Perfil de Empresa</BaseButton>
+        <p v-else class="empty-state">Esta empresa aún no tiene ofertas publicadas.</p>
       </div>
     </BaseCard>
-    
-    <ConfirmModal
-      :show="showDeleteModal"
-      title="Eliminar Perfil de Empresa"
-      message="Esta acción eliminará permanentemente el perfil de la empresa, todas las solicitudes de empleo y postulaciones asociadas. Para confirmar, escribe 'ELIMINAR' a continuación."
-      variant="danger"
-      :requireConfirmText="true"
-      confirmText="ELIMINAR"
-      confirmButtonText="Eliminar Empresa"
-      @confirm="deleteCompany"
-      @cancel="showDeleteModal = false"
-    />
-
-   
-    <p v-if="!company && !isLoading" class="no-company-message">
-      No se encontró información para esta empresa.
-    </p>
   </div>
 </template>
 
@@ -102,7 +60,8 @@
 import BaseCard from '../../components/BaseCard.vue';
 import BaseButton from '../../components/BaseButton.vue';
 import JobCard from '../../components/JobCard.vue';
-import ConfirmModal from '../../components/ConfirmModal.vue';
+import LoadState from '../../components/LoadState.vue';
+import client from '../../api/client';
 import authStore from '../../store/authStore';
 
 export default {
@@ -111,198 +70,111 @@ export default {
     BaseCard,
     BaseButton,
     JobCard,
-    ConfirmModal,
+    LoadState,
   },
   data() {
     return {
-      isLoading: true,
       company: null,
+      values: [],
       jobs: [],
-      showDeleteModal: false,
+      loading: true,
+      error: '',
     };
   },
   computed: {
-    authState() {
-      return authStore.state;
-    },
-    companyJobs() {
-      return this.allJobs;
-    },
     isOwner() {
-        if (!this.company) return false;
-        
-        const { isAuthenticated, userType, userData } = this.authState;
-        
-        if (!isAuthenticated || userType !== 'company' || !userData) {
-            return false;
-        }
-
-        return String(userData.id) === String(this.company.id);
-    }
+      const data = authStore.state.userData;
+      if (!this.company || !data || authStore.state.userType !== 'company') return false;
+      return Number(data.id) === Number(this.company.company_id);
+    },
   },
-  async created() {
-    const companyId = Number(this.$route.params.id) || 1;
-    try {
-      const [companyRes, jobsRes] = await Promise.all([
-        fetch(`/api/companies/${companyId}`),
-        fetch(`/api/jobs?companyId=${companyId}`)
-      ]);
-      if (companyRes.ok) {
-        this.company = await companyRes.json();
-      }
-      if (jobsRes.ok) {
-        this.allJobs = await jobsRes.json();
-      }
-    } catch (err) {
-      console.error('Error loading company:', err);
-    } finally {
-      this.isLoading = false;
-    }
+  mounted() {
+    this.load();
+  },
+  watch: {
+    '$route.params.id'() {
+      this.load();
+    },
   },
   methods: {
-    handleAction() {
-      if (this.isOwner) {
-        this.$router.push(`/company/edit/${this.company.id}`);
-      } else if (this.company.website) {
-        window.open(this.company.website, '_blank');
-      }
-    },
-    confirmDeleteCompany() {
-      this.showDeleteModal = true;
-    },
-    async deleteCompany() {
-      this.showDeleteModal = false;
+    async load() {
+      this.loading = true;
+      this.error = '';
       try {
-        const companyId = authStore.state.userData?.id;
-        await fetch(`/api/companies/${companyId}`, { method: 'DELETE' });
-        authStore.logout();
+        const id = this.$route.params.id;
+        const data = await client.get(`/companies/${id}`, { auth: false });
+        this.company = data.company;
+        this.values = data.values || [];
+
+        const all = await client.get('/jobs?status=all', { auth: false });
+        this.jobs = (all.jobs || []).filter((job) => Number(job.company_id) === Number(this.company.company_id));
       } catch (err) {
-        console.error('Error deleting company:', err);
+        this.error = err.message;
+      } finally {
+        this.loading = false;
       }
-    }
+    },
   },
 };
 </script>
 
 <style scoped>
 .company-profile-view {
-  padding-top: 2rem;
-  padding-bottom: 2rem;
+  max-width: 900px;
+  margin: 0 auto;
 }
 
-.company-header {
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
-  margin-bottom: 1.5rem;
-}
-
-.company-logo-wrapper {
-  width: 72px;
-  height: 72px;
-  border-radius: 16px;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  background-color: var(--color-card-bg);
-  flex-shrink: 0;
-}
-
-.company-logo {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.company-header-text h1 {
-  margin: 0;
+.company-header h1 {
   font-size: 2rem;
-  color: var(--color-text);
+  margin-bottom: 0.25rem;
 }
 
 .company-location {
-  margin: 0.25rem 0;
-  color: var(--color-text);
   opacity: 0.8;
-}
-
-.company-industry {
-  margin: 0;
-  color: var(--color-text);
+  margin-bottom: 0.5rem;
 }
 
 .company-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: 0.75rem;
+  margin-bottom: 1rem;
 }
 
 .tag {
   background-color: var(--color-border);
-  color: var(--color-text);
-  padding: 0.25rem 0.75rem;
+  padding: 0.2rem 0.7rem;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 .company-actions {
-  margin-top: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
-.company-description {
-  margin-top: 1.5rem;
-}
-
-.company-description h3 {
-  margin-bottom: 0.75rem;
+.company-description,
+.company-values,
+.company-jobs-section {
+  margin-top: 2rem;
 }
 
 .company-description p {
   line-height: 1.7;
 }
 
-.company-extra-info {
-  margin-top: 1.5rem;
-}
-
-.company-extra-info h3 {
-  margin-bottom: 0.5rem;
-}
-
-.company-extra-info ul {
+.company-values ul {
   padding-left: 1.2rem;
-  margin: 0;
 }
 
-.company-extra-info li {
-  margin-bottom: 0.25rem;
-}
-
-.company-jobs-section {
-  margin-top: 2rem;
-}
-
-.company-jobs-section h3 {
-  margin-bottom: 1rem;
+.company-values li {
+  margin-bottom: 0.3rem;
 }
 
 .job-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 1.5rem;
-}
-
-.no-jobs-message,
-.no-company-message {
-  text-align: center;
-  font-style: italic;
-  color: var(--color-text);
-  opacity: 0.7;
-}
-
-.loading-message {
-  text-align: center;
-  font-size: 1.2rem;
-  color: var(--color-text);
+  gap: 1.25rem;
 }
 </style>

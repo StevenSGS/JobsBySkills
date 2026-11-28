@@ -1,0 +1,94 @@
+name: Deploy
+
+# Continuous deployment for the public demo.
+#
+# Two targets, one workflow:
+#   frontend -> Cloudflare Pages (static, global, no cold start)
+#   backend  -> Render (free instance, wakes on the first request)
+#
+# Both are free tiers. Neither is required for the project to be useful: the
+# compose track runs everything locally. This file exists so a reader can see
+# the deployed path without it being the only path.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to deploy
+        type: choice
+        options: [all, frontend, backend]
+        default: all
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  frontend:
+    name: frontend -> cloudflare pages
+    if: github.event.inputs.target != 'backend'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+
+      - name: Publish
+        if: vars.CLOUDFLARE_PROJECT != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PROJECT }}
+
+      - name: Skipped
+        if: vars.CLOUDFLARE_PROJECT == ''
+        run: |
+          echo "CLOUDFLARE_PROJECT is not set; build produced dist/ and nothing was published."
+          echo "Set it as a repository variable to enable this job."
+
+  backend:
+    name: backend -> render
+    if: github.event.inputs.target != 'frontend'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger a Render deploy
+        if: vars.RENDER_DEPLOY_HOOK != ''
+        run: curl -fsS -X POST "${{ vars.RENDER_DEPLOY_HOOK }}"
+      - name: Skipped
+        if: vars.RENDER_DEPLOY_HOOK == ''
+        run: |
+          echo "RENDER_DEPLOY_HOOK is not set; nothing was deployed."
+          echo "Set it as a repository variable to enable this job."
+
+  # A deploy that succeeds but leaves the site broken is worse than no deploy.
+  smoke:
+    name: smoke test
+    needs: [frontend, backend]
+    if: always() && needs.backend.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for the API to answer
+        if: vars.PUBLIC_API_URL != ''
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "${{ vars.PUBLIC_API_URL }}/health"; then
+              echo "api is healthy"
+              exit 0
+            fi
+            echo "waiting for the instance to wake up..."
+            sleep 10
+          done
+          echo "api did not answer in five minutes"
+          exit 1
+      - name: Skipped
+        if: vars.PUBLIC_API_URL == ''
+        run: echo "PUBLIC_API_URL is not set; no smoke test to run."

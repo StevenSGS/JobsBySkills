@@ -1,134 +1,114 @@
 <template>
   <div class="profile-view container">
-    <BaseCard class="profile-card">
-      <div class="profile-header">
-        <h2>Mi Perfil</h2>
-        <router-link to="/profile/edit" class="edit-profile-link">
-          <BaseButton type="secondary">Editar Perfil</BaseButton>
+    <LoadState :loading="loading" :error="error" loading-text="cargando tu perfil..." retry @retry="load" />
+
+    <BaseCard v-if="!loading && user" class="profile-card">
+      <div class="page-header profile-header">
+        <div>
+          <h1>{{ fullName(user) }}</h1>
+          <p v-if="user.headline">{{ user.headline }}</p>
+        </div>
+        <router-link to="/profile/edit">
+          <BaseButton type="secondary">Editar perfil</BaseButton>
         </router-link>
       </div>
 
-      <div class="profile-info-section">
-        <h3>Información Personal</h3>
-        <p><strong>Nombre:</strong> {{ user.name }}</p>
-        <p><strong>Correo Electrónico:</strong> {{ user.email }}</p>
-      </div>
+      <section class="profile-section">
+        <h2 class="section-heading">Datos</h2>
+        <p><strong>Correo:</strong> {{ user.email }}</p>
+        <p v-if="user.bio"><strong>Sobre mí:</strong> {{ user.bio }}</p>
+        <p v-else class="info-box">Aún no has escrito una presentación.</p>
+      </section>
 
-      <div class="profile-skills-section">
-        <h3>Mis Habilidades</h3>
-        <div v-if="user.skills.length > 0" class="skill-tags">
-          <span v-for="skill in user.skills" :key="skill" class="skill-tag">{{ skill }}</span>
+      <section class="profile-section">
+        <h2 class="section-heading">Mis habilidades</h2>
+        <div v-if="skills.length" class="skill-tags">
+          <span v-for="skill in skills" :key="skill.skill_id" class="skill-tag">
+            {{ skill.name }} <small>{{ skill.level }}/5</small>
+          </span>
         </div>
-        <p v-else class="no-skills-message">
-          Aún no has añadido ninguna habilidad. ¡Añade algunas para encontrar mejores empleos!
+        <p v-else class="info-box">
+          Aún no has añadido habilidades. Sin ellas el análisis de encaje no puede puntuar nada.
+          <router-link to="/profile/edit">Añádelas aquí</router-link>.
         </p>
+      </section>
 
-      </div>
-
-      <div class="profile-applications-section">
-        <h3>Mis Postulaciones</h3>
-        <div v-if="applications.length > 0" class="applications-list">
-          <BaseCard v-for="app in applications" :key="app.id" class="application-item">
-            <h4>{{ app.jobTitle }}</h4>
-            <p><strong>Empresa:</strong> {{ app.company }}</p>
-            <p><strong>Fecha de Postulación:</strong> {{ app.date }}</p>
-            <p><strong>Estado:</strong> <span :class="['status-tag', app.status.toLowerCase()]">{{ app.status }}</span></p>
-          </BaseCard>
+      <section class="profile-section">
+        <div class="section-head">
+          <h2 class="section-heading">Mis postulaciones</h2>
+          <router-link to="/my-applications" class="see-all">ver todas</router-link>
         </div>
-        <p v-else class="no-applications-message">
-          Aún no has aplicado a ningún empleo. ¡Explora nuestras ofertas!
-        </p>
-      </div>
-      
-      <div class="danger-zone">
-        <h3>Zona de Peligro</h3>
-        <p class="danger-warning">Esta acción es permanente y no se puede deshacer.</p>
-        <BaseButton type="danger" @click="confirmDeleteAccount">Eliminar Mi Cuenta</BaseButton>
-      </div>
+        <div v-if="applications.length" class="applications-list">
+          <div v-for="app in applications.slice(0, 5)" :key="app.application_id" class="application-row">
+            <div>
+              <router-link :to="{ name: 'JobDetails', params: { id: app.job_id } }">
+                <strong>{{ app.job_title }}</strong>
+              </router-link>
+              <p class="row-meta">{{ app.company_name }} · {{ formatDate(app.applied_at) }}</p>
+            </div>
+            <span class="status-tag" :class="app.status">{{ statusLabel(app.status) }}</span>
+          </div>
+        </div>
+        <p v-else class="empty-state">Todavía no te has postulado a ninguna oferta.</p>
+      </section>
     </BaseCard>
-    
-    <ConfirmModal
-      :show="showDeleteModal"
-      title="Eliminar Cuenta"
-      message="Esta acción eliminará permanentemente tu cuenta y todos tus datos. Para confirmar, escribe 'ELIMINAR' a continuación."
-      variant="danger"
-      :requireConfirmText="true"
-      confirmText="ELIMINAR"
-      confirmButtonText="Eliminar Cuenta"
-      @confirm="deleteAccount"
-      @cancel="showDeleteModal = false"
-    />
   </div>
 </template>
 
 <script>
 import BaseCard from '../components/BaseCard.vue';
 import BaseButton from '../components/BaseButton.vue';
-import ConfirmModal from '../components/ConfirmModal.vue';
-import authStore from '../store/authStore';
+import LoadState from '../components/LoadState.vue';
+import client from '../api/client';
+import { fullName, formatDate, statusLabel } from '../utils/format';
 
 export default {
   name: 'ProfileView',
   components: {
     BaseCard,
     BaseButton,
-    ConfirmModal,
+    LoadState,
   },
   data() {
     return {
-      user: {
-        name: '',
-        email: '',
-        skills: [],
-      },
+      user: null,
+      skills: [],
       applications: [],
-      showDeleteModal: false,
+      loading: true,
+      error: '',
     };
   },
-  async mounted() {
-    const userId = authStore.state.userData?.id;
-    
-    if (!userId) {
-      this.$router.push('/login');
-      return;
-    }
-    
-    try {
-      const [userRes, appsRes] = await Promise.all([
-        fetch(`/api/users/${userId}`),
-        fetch(`/api/applications/user/${userId}`)
-      ]);
-      if (userRes.ok) {
-        this.user = await userRes.json();
-      }
-      if (appsRes.ok) {
-        this.applications = await appsRes.json();
-      }
-    } catch (err) {
-      console.error('Error loading applications:', err);
-    }
+  mounted() {
+    this.load();
   },
   methods: {
-    confirmDeleteAccount() {
-      this.showDeleteModal = true;
-    },
-    async deleteAccount() {
-      this.showDeleteModal = false;
+    fullName,
+    formatDate,
+    statusLabel,
+    async load() {
+      this.loading = true;
+      this.error = '';
       try {
-        const userId = authStore.state.userData?.id;
-        await fetch(`/api/users/${userId}`, { method: 'DELETE' });
-        authStore.logout();
+        const [profile, apps] = await Promise.all([
+          client.get('/users/me/profile'),
+          client.get('/applications/me'),
+        ]);
+        this.user = profile.user;
+        this.skills = profile.skills || [];
+        this.applications = apps.applications || [];
       } catch (err) {
-        console.error('Error deleting account:', err);
+        this.error = err.message;
+      } finally {
+        this.loading = false;
       }
-    }
-  }
+    },
+  },
 };
 </script>
 
 <style scoped>
 .profile-view {
-  max-width: 800px;
+  max-width: 820px;
   margin-left: auto;
   margin-right: auto;
 }
@@ -141,102 +121,73 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 2rem;
+  text-align: left;
   border-bottom: 1px solid var(--color-border);
-  padding-bottom: 1rem;
+  padding-bottom: 1.25rem;
+  margin-bottom: 1.5rem;
 }
 
-.profile-header h2 {
-  font-size: 2rem;
-  color: var(--color-text);
+.profile-header h1 {
+  font-size: 1.75rem;
+  margin-bottom: 0.2rem;
 }
 
-.profile-info-section, .profile-skills-section, .profile-applications-section {
+.profile-header p {
+  opacity: 0.8;
+}
+
+.profile-section {
   margin-bottom: 2rem;
 }
 
-.profile-info-section h3, .profile-skills-section h3, .profile-applications-section h3 {
-  font-size: 1.5rem;
-  margin-bottom: 1rem;
-  color: var(--color-text);
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
 }
 
-.profile-info-section p {
-  margin-bottom: 0.5rem;
+.see-all {
+  font-size: 0.85rem;
 }
 
 .skill-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 1rem;
 }
 
 .skill-tag {
   background-color: var(--color-border);
   color: var(--color-text);
-  padding: 0.4rem 0.8rem;
+  padding: 0.3rem 0.75rem;
   border-radius: 5px;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
-.no-skills-message {
-  font-style: italic;
-  color: var(--color-text);
-  opacity: 0.7;
-  margin-bottom: 1rem;
-}
-
-.add-skills-button {
-  margin-top: 1rem;
+.skill-tag small {
+  opacity: 0.65;
 }
 
 .applications-list {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+}
+
+.application-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   gap: 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--color-border);
 }
 
-.application-item {
-  padding: 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
+.application-row:last-child {
+  border-bottom: none;
 }
 
-.application-item h4 {
-  font-size: 1.2rem;
-  margin-bottom: 0.5rem;
-  color: var(--color-primary);
-}
-
-.application-item p {
-  margin-bottom: 0.25rem;
-}
-
-.status-tag {
-  padding: 0.2rem 0.5rem;
-  border-radius: 4px;
+.row-meta {
   font-size: 0.85rem;
-  font-weight: 500;
-}
-
-.status-tag.en {
-  background-color: rgba(0, 123, 255, 0.2);
-  color: #007bff;
-}
-
-.status-tag.entrevista {
-  background-color: rgba(255, 193, 7, 0.2);
-  color: #ffc107;
-}
-
-.status-tag.rechazado {
-  background-color: rgba(220, 53, 69, 0.2);
-  color: #dc3545;
-}
-
-.no-applications-message {
-  font-style: italic;
-  color: var(--color-text);
   opacity: 0.7;
 }
 </style>

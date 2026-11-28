@@ -1,24 +1,30 @@
 <template>
   <div class="signup-view container">
     <BaseCard class="signup-card">
-      <h2>Registro</h2>
-      
-      <div v-if="error" class="error-box">
-        {{ error }}
-      </div>
+      <h2>Crear cuenta</h2>
 
-      <form @submit.prevent="handleSignup">
+      <div v-if="error" class="error-box">{{ error }}</div>
+
+      <form @submit.prevent="handleSignup" class="form-stack">
         <InputField
-          id="name"
-          label="Nombre Completo"
+          id="firstName"
+          label="Nombre"
           type="text"
-          v-model="name"
-          placeholder="Tu Nombre"
+          v-model="firstName"
+          placeholder="Tu nombre"
+          required
+        />
+        <InputField
+          id="lastName"
+          label="Apellidos"
+          type="text"
+          v-model="lastName"
+          placeholder="Tus apellidos"
           required
         />
         <InputField
           id="email"
-          label="Correo Electrónico"
+          label="Correo electrónico"
           type="email"
           v-model="email"
           placeholder="tu@ejemplo.com"
@@ -26,7 +32,7 @@
         />
         <InputField
           id="password"
-          label="Contraseña"
+          label="Contraseña (mínimo 8 caracteres)"
           type="password"
           v-model="password"
           placeholder="********"
@@ -34,16 +40,19 @@
         />
         <InputField
           id="confirmPassword"
-          label="Confirmar Contraseña"
+          label="Confirmar contraseña"
           type="password"
           v-model="confirmPassword"
           placeholder="********"
           required
         />
-        <BaseButton type="primary" @click="handleSignup">Registrarse</BaseButton>
+        <BaseButton type="primary" native-type="submit">{{ loading ? 'creando...' : 'Registrarse' }}</BaseButton>
       </form>
       <p class="alt-action">
-        ¿Ya tienes cuenta? <router-link to="/login">Inicia Sesión</router-link>
+        ¿Ya tienes cuenta? <router-link to="/login">Inicia sesión</router-link>
+      </p>
+      <p class="alt-action small">
+        ¿Eres una empresa? <router-link to="/company/signup">Registra tu empresa</router-link>
       </p>
     </BaseCard>
   </div>
@@ -54,6 +63,7 @@ import InputField from '../components/InputField.vue';
 import BaseButton from '../components/BaseButton.vue';
 import BaseCard from '../components/BaseCard.vue';
 import authStore from '../store/authStore';
+import client from '../api/client';
 
 export default {
   name: 'SignupView',
@@ -64,56 +74,42 @@ export default {
   },
   data() {
     return {
-      name: '',
+      firstName: '',
+      lastName: '',
       email: '',
       password: '',
       confirmPassword: '',
       error: '',
-      isLoading: false,
+      loading: false,
     };
   },
   methods: {
     async handleSignup() {
       if (this.password !== this.confirmPassword) {
-        this.error = 'Las contraseñas no coinciden';
+        this.error = 'Las contraseñas no coinciden.';
+        return;
+      }
+      if (this.password.length < 8) {
+        this.error = 'La contraseña debe tener al menos 8 caracteres.';
         return;
       }
 
-      this.isLoading = true;
+      this.loading = true;
       this.error = '';
-
       try {
-        const res = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            firstName: this.name.split(' ')[0] || this.name, 
-            lastName: this.name.split(' ').slice(1).join(' ') || 'User',
-            email: this.email,
-            password: this.password,
-          }),
-        });
+        const data = await client.post('/auth/register', {
+          firstName: this.firstName.trim(),
+          lastName: this.lastName.trim(),
+          email: this.email.trim(),
+          password: this.password,
+        }, { auth: false });
 
-        const data = await res.json();
-
-        if (!res.ok) {
-          throw new Error(data.error || 'Error al registrarse');
-        }
-
-        authStore.methods.login({
-          id: data.id,
-          name: data.name,
-          email: data.email,
-          userType: 'client'
-        });
-
-        this.$router.push('/');
+        authStore.methods.login({ token: data.token, role: 'user', user: data.user });
+        this.$router.push('/profile/edit');
       } catch (err) {
         this.error = err.message;
       } finally {
-        this.isLoading = false;
+        this.loading = false;
       }
     },
   },
@@ -129,37 +125,26 @@ export default {
 }
 
 .signup-card {
-  max-width: 400px;
+  max-width: 420px;
   width: 100%;
-  text-align: center;
+  padding: 2rem;
 }
 
 .signup-card h2 {
-  font-size: 2rem;
+  font-size: 1.75rem;
   margin-bottom: 1.5rem;
-  color: var(--color-text);
+  text-align: center;
 }
 
-.signup-card form {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.alt-action {
+  text-align: center;
+  margin-top: 1.25rem;
+  font-size: 0.92rem;
 }
 
-.signup-card .alt-action {
-  margin-top: 1.5rem;
-  font-size: 0.9rem;
-  color: var(--color-text);
-}
-
-.error-box {
-  background-color: var(--color-error-bg);
-  border: 1px solid var(--color-error-border);
-  border-left: 4px solid #f44;
-  color: var(--color-error-text);
-  padding: 1rem;
-  margin-bottom: 1.5rem;
-  border-radius: 4px;
-  text-align: left;
+.alt-action.small {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  opacity: 0.8;
 }
 </style>

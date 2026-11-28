@@ -1,17 +1,15 @@
 <template>
   <div class="login-view container">
     <BaseCard class="login-card">
-      <h2>Iniciar Sesión</h2>
-      
-      <div v-if="errorMessage" class="error-box">
-        {{ errorMessage }}
-      </div>
+      <h2>Iniciar sesión</h2>
 
-      <form @submit.prevent="handleLogin" class="login-form">
+      <div v-if="errorMessage" class="error-box">{{ errorMessage }}</div>
+
+      <form @submit.prevent="handleLogin" class="form-stack">
         <InputField
           id="email"
-          label="Correo Electrónico"
-          type="text"
+          label="Correo electrónico"
+          type="email"
           v-model="email"
           placeholder="tu@correo.com"
           required
@@ -24,11 +22,14 @@
           placeholder="********"
           required
         />
-        <BaseButton type="primary">Iniciar Sesión</BaseButton>
+        <BaseButton type="primary" native-type="submit">{{ loading ? 'entrando...' : 'Iniciar sesión' }}</BaseButton>
       </form>
 
-      <p class="signup-link">
+      <p class="alt-action">
         ¿No tienes cuenta? <router-link to="/signup">Regístrate aquí</router-link>
+      </p>
+      <p class="alt-action small">
+        ¿Eres una empresa? <router-link to="/company/login">Acceso de empresa</router-link>
       </p>
     </BaseCard>
   </div>
@@ -39,6 +40,7 @@ import InputField from '../components/InputField.vue';
 import BaseButton from '../components/BaseButton.vue';
 import BaseCard from '../components/BaseCard.vue';
 import authStore from '../store/authStore';
+import client from '../api/client';
 
 export default {
   name: 'LoginView',
@@ -52,46 +54,28 @@ export default {
       email: '',
       password: '',
       errorMessage: '',
+      loading: false,
     };
   },
   methods: {
     async handleLogin() {
       this.errorMessage = '';
-      
+
       if (!this.email || !this.password) {
-        this.errorMessage = 'Por favor completa todos los campos.';
+        this.errorMessage = 'Completa todos los campos.';
         return;
       }
 
+      this.loading = true;
       try {
-        const res = await fetch('/api/users/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: this.email,
-            password: this.password
-          })
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-          this.errorMessage = data.error || 'Error al iniciar sesión.';
-          return;
-        }
-
-        const userData = { ...data, userType: data.userType || data.type };
-
-        if (userData.userType === 'admin') {
-          authStore.methods.login(userData);
-          this.$router.push('/admin');
-        } else {
-          authStore.methods.login(userData);
-          this.$router.push('/');
-        }
+        const data = await client.post('/auth/login', { email: this.email, password: this.password }, { auth: false });
+        authStore.methods.login({ token: data.token, role: 'user', user: data.user });
+        const next = this.$route.query.next;
+        this.$router.push(typeof next === 'string' ? next : '/jobs');
       } catch (err) {
-        this.errorMessage = 'Error de conexión. Intenta nuevamente.';
-        console.error('Login error:', err);
+        this.errorMessage = err.message;
+      } finally {
+        this.loading = false;
       }
     },
   },
@@ -103,7 +87,7 @@ export default {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: calc(100vh - var(--navbar-height, 4rem));
+  padding: 2rem 0;
 }
 
 .login-card {
@@ -113,38 +97,20 @@ export default {
 }
 
 .login-card h2 {
-  font-size: 2rem;
+  font-size: 1.75rem;
   margin-bottom: 1.5rem;
   text-align: center;
-  color: var(--color-text);
 }
 
-.error-box {
-  background-color: var(--color-error-bg);
-  border: 1px solid var(--color-error-border);
-  border-left: 4px solid #f44;
-  color: var(--color-error-text);
-  padding: 1rem;
-  margin-bottom: 1.5rem;
-  border-radius: 4px;
+.alt-action {
+  text-align: center;
+  margin-top: 1.25rem;
   font-size: 0.95rem;
-  line-height: 1.5;
 }
 
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.signup-link {
-  text-align: center;
-  margin-top: 1.5rem;
-  color: var(--color-text);
-}
-
-.signup-link a {
-  color: var(--color-primary);
-  font-weight: 500;
+.alt-action.small {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  opacity: 0.8;
 }
 </style>

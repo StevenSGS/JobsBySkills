@@ -1,38 +1,63 @@
+# Local development stack.
+#
+# This file is the workstation track. The deployed environment uses managed
+# services instead (Neon for Postgres, Render for the API, Cloudflare Pages for
+# the frontend) and no compose at all. Both tracks run the exact same
+# database/schema.sql and database/seed.sql, so a schema change cannot work in
+# one place and fail in the other.
+#
+#   docker compose up -d --build      # database + api
+#   docker compose logs -f api
+#   docker compose down -v            # also drop the volume
+
 name: jobsbyskills
 
 services:
-  jobsbyskills:
-    image: jobsbyskills-app
-    build: .
-    ports:
-      - "3000:3000"
-    depends_on:
-      - database
-    environment:
-      DB_SERVER: database
-      DB_USER: sa
-      DB_PASSWORD: YourStrong(!)Password
-      DB_DATABASE: jobsbyskills
-      DB_PORT: 1433
-      DB_INIT_SCRIPT: ${DB_INIT_SCRIPT:-}
-      NODE_ENV: development
-    volumes:
-      - ./database:/usr/src/app/database
-      - ./src:/usr/src/app/src
-      - ./index.html:/usr/src/app/index.html
-      - ./vite.config.js:/usr/src/app/vite.config.js
-      - ./public:/usr/src/app/public
-
   database:
-    image: "mcr.microsoft.com/mssql/server:2019-latest"
-    ports:
-      - "3080:1433"
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
     environment:
-      SA_PASSWORD: "YourStrong(!)Password"
-      ACCEPT_EULA: "Y"
-    user: "0:0"
+      POSTGRES_USER: ${POSTGRES_USER:-jobsbyskills}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}
+      POSTGRES_DB: ${POSTGRES_DB:-jobsbyskills}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
-      - ./database/data:/var/opt/mssql/data
+      - db-data:/var/lib/postgresql/data
+      # Applied only when the volume is empty, which is exactly the intent:
+      # a fresh checkout gets a working database with fictional data.
+      #
+      # The :z suffix relabels the bind mount for SELinux. Docker ignores it,
+      # Podman on a enforcing host cannot read the files without it, and a
+      # shared compose file has to work on both.
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro,z
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro,z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobsbyskills} -d ${POSTGRES_DB:-jobsbyskills}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
+  api:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-jobsbyskills}:${POSTGRES_PASSWORD:-localdev}@database:5432/${POSTGRES_DB:-jobsbyskills}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+    volumes:
+      # Bind mounts for the dev loop only; the image itself is self-contained.
+      - ./src:/app/src:ro,z
+      - ./public:/app/public:ro,z
 
-
+volumes:
+  db-data:

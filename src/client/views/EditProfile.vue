@@ -1,79 +1,64 @@
 <template>
   <div class="edit-profile-view container">
-    <BaseCard class="edit-profile-card">
-      <h2>Editar Perfil</h2>
+    <LoadState :loading="loading" :error="error" loading-text="cargando tu perfil..." retry @retry="load" />
 
-      <form @submit.prevent="saveProfile" class="profile-form">
-        <h3>Información Personal</h3>
-        <InputField
-          id="editName"
-          label="Nombre Completo"
-          type="text"
-          v-model="user.name"
-          required
-        />
-        <InputField
-          id="editEmail"
-          label="Correo Electrónico"
-          type="email"
-          v-model="user.email"
-          required
-        />
-        <div class="form-group">
-          <div class="skills-header" @click="skillsExpanded = !skillsExpanded">
-            <label>Habilidades</label>
-            <span class="toggle-icon">{{ skillsExpanded ? '▼' : '▶' }}</span>
-          </div>
-          <div v-show="skillsExpanded" class="skills-selection">
-            <div class="available-skills">
-              <span 
-                v-for="skill in availableSkills" 
-                :key="skill"
-                :class="['skill-chip', { selected: user.skills.includes(skill) }]"
-                @click="toggleSkill(skill)"
-              >
-                {{ skill }}
-              </span>
+    <BaseCard v-if="!loading && !error" class="edit-profile-card">
+      <h1 class="page-title">Editar perfil</h1>
+
+      <div v-if="saveMessage" class="error-box" :class="{ ok: !saveError }">{{ saveMessage }}</div>
+
+      <form @submit.prevent="saveProfile" class="form-stack profile-form">
+        <h2 class="section-heading">Datos personales</h2>
+        <InputField id="firstName" label="Nombre" type="text" v-model="form.firstName" required />
+        <InputField id="lastName" label="Apellidos" type="text" v-model="form.lastName" required />
+        <InputField id="headline" label="Titular profesional" type="text" v-model="form.headline"
+          placeholder="Frontend engineer, design systems" />
+        <div>
+          <label class="field-label" for="bio">Presentación</label>
+          <textarea id="bio" v-model="form.bio" class="text-field" rows="4"
+            placeholder="Una o dos frases sobre lo que haces."></textarea>
+        </div>
+        <div class="form-actions">
+          <BaseButton type="primary" native-type="submit">{{ saving ? 'guardando...' : 'Guardar datos' }}</BaseButton>
+        </div>
+      </form>
+
+      <section class="skills-section">
+        <h2 class="section-heading">Habilidades</h2>
+        <p class="skills-help">
+          Marca tus habilidades y ajusta el nivel (1 = básico, 5 = experto). El análisis de encaje usa este nivel.
+        </p>
+        <div class="skills-grid">
+          <div v-for="skill in allSkills" :key="skill.skill_id" class="skill-row"
+            :class="{ selected: isSelected(skill.skill_id) }">
+            <label class="skill-name">
+              <input type="checkbox" :checked="isSelected(skill.skill_id)"
+                @change="toggleSkill(skill.skill_id)" />
+              {{ skill.name }}
+            </label>
+            <div v-if="isSelected(skill.skill_id)" class="level-control">
+              <input
+                type="range"
+                min="1"
+                max="5"
+                :value="levelOf(skill.skill_id)"
+                @input="setLevel(skill.skill_id, $event.target.value)"
+                :aria-label="`Nivel de ${skill.name}`"
+              />
+              <span class="level-value">{{ levelOf(skill.skill_id) }}/5</span>
             </div>
           </div>
         </div>
         <div class="form-actions">
-          <BaseButton type="primary">Guardar Cambios</BaseButton>
+          <BaseButton type="secondary" :disabled="savingSkills" @click="saveSkills">
+            {{ savingSkills ? 'guardando...' : 'Guardar habilidades' }}
+          </BaseButton>
         </div>
-      </form>
-
-      <form @submit.prevent="changePassword" class="password-form">
-        <h3>Cambiar Contraseña</h3>
-        <InputField
-          id="currentPassword"
-          label="Contraseña Actual"
-          type="password"
-          v-model="passwords.current"
-          placeholder="********"
-          required
-        />
-        <InputField
-          id="newPassword"
-          label="Nueva Contraseña"
-          type="password"
-          v-model="passwords.new"
-          placeholder="********"
-          required
-        />
-        <InputField
-          id="confirmNewPassword"
-          label="Confirmar Nueva Contraseña"
-          type="password"
-          v-model="passwords.confirm"
-          placeholder="********"
-          required
-        />
-        <BaseButton type="primary">Cambiar Contraseña</BaseButton>
-      </form>
+      </section>
 
       <div class="back-to-profile">
         <router-link to="/profile">
-          <BaseButton type="text">Volver al Perfil</BaseButton>
+          <BaseButton type="text">Volver al perfil</BaseButton>
         </router-link>
       </div>
     </BaseCard>
@@ -84,8 +69,9 @@
 import InputField from '../components/InputField.vue';
 import BaseButton from '../components/BaseButton.vue';
 import BaseCard from '../components/BaseCard.vue';
+import LoadState from '../components/LoadState.vue';
+import client from '../api/client';
 import authStore from '../store/authStore';
-import { saveRecord, loadRecord } from '../utils/dataHandler';
 
 export default {
   name: 'EditProfileView',
@@ -93,87 +79,103 @@ export default {
     InputField,
     BaseButton,
     BaseCard,
+    LoadState,
   },
   data() {
     return {
-      user: {
-        name: '',
-        email: '',
-        skills: [],
-      },
-      passwords: {
-        current: '',
-        new: '',
-        confirm: '',
-      },
-      availableSkills: [],
-      skillsExpanded: false,
+      form: { firstName: '', lastName: '', headline: '', bio: '' },
+      allSkills: [],
+      selected: {},
+      loading: true,
+      error: '',
+      saving: false,
+      savingSkills: false,
+      saveMessage: '',
+      saveError: false,
     };
   },
-  async mounted() {
-    const userId = authStore.state.userData?.id;
-    
-    if (!userId) {
-      this.$router.push('/login');
-      return;
-    }
-    
-    const [userData, skillsData] = await Promise.all([
-      loadRecord(`/api/users/${userId}`),
-      loadRecord('/api/skills')
-    ]);
-    
-    if (skillsData) {
-      this.availableSkills = skillsData.map(s => s.name);
-    }
-    
-    if (userData) {
-        this.user.name = userData.name;
-        this.user.email = userData.email;
-        this.user.skills = Array.isArray(userData.skills) ? userData.skills : [];
-    }
+  mounted() {
+    this.load();
   },
   methods: {
-    toggleSkill(skill) {
-      if (this.user.skills.includes(skill)) {
-        this.user.skills = this.user.skills.filter(s => s !== skill);
-      } else {
-        this.user.skills.push(skill);
+    async load() {
+      this.loading = true;
+      this.error = '';
+      try {
+        const [profile, skills] = await Promise.all([
+          client.get('/users/me/profile'),
+          client.get('/skills', { auth: false }),
+        ]);
+        const user = profile.user;
+        this.form = {
+          firstName: user.first_name || '',
+          lastName: user.last_name || '',
+          headline: user.headline || '',
+          bio: user.bio || '',
+        };
+        this.allSkills = skills.skills || [];
+        const selected = {};
+        for (const skill of profile.skills || []) selected[skill.skill_id] = skill.level;
+        this.selected = selected;
+      } catch (err) {
+        this.error = err.message;
+      } finally {
+        this.loading = false;
       }
+    },
+    isSelected(skillId) {
+      return Object.prototype.hasOwnProperty.call(this.selected, skillId);
+    },
+    levelOf(skillId) {
+      return this.selected[skillId] || 3;
+    },
+    toggleSkill(skillId) {
+      if (this.isSelected(skillId)) {
+        const next = { ...this.selected };
+        delete next[skillId];
+        this.selected = next;
+      } else {
+        this.selected = { ...this.selected, [skillId]: 3 };
+      }
+    },
+    setLevel(skillId, value) {
+      this.selected = { ...this.selected, [skillId]: Number(value) };
     },
     async saveProfile() {
-      const userId = authStore.state.userData?.id;
-      
-      if (!userId) {
-        this.$router.push('/login');
-        return;
-      }
-      
-      const updates = {
-        name: this.user.name,
-        email: this.user.email,
-        skills: this.user.skills
-      };
-
-      const result = await saveRecord(
-        `/api/users/${userId}`, 
-        'PUT', 
-        updates, 
-        'Perfil actualizado correctamente'
-      );
-
-      if (result) {
-          const updatedUser = { 
-              ...authStore.state.userData, 
-              ...updates 
-          };
-          authStore.methods.updateUserSession(updatedUser);
+      this.saving = true;
+      this.saveMessage = '';
+      try {
+        const data = await client.patch('/users/me/profile', this.form);
+        this.saveError = false;
+        this.saveMessage = 'Datos guardados.';
+        authStore.methods.updateUserSession(data.user);
+      } catch (err) {
+        this.saveError = true;
+        this.saveMessage = err.message;
+      } finally {
+        this.saving = false;
       }
     },
-    changePassword() {
-      // Future: Use dataHandler to call /api/users/:id/password
-      alert('Cambio de contraseña pendiente de implementación en backend');
-      this.passwords = { current: '', new: '', confirm: '' };
+    async saveSkills() {
+      this.savingSkills = true;
+      this.saveMessage = '';
+      try {
+        const skills = Object.entries(this.selected).map(([skillId, level]) => ({
+          skillId: Number(skillId),
+          level: Number(level),
+        }));
+        const data = await client.put('/users/me/skills', { skills });
+        const next = {};
+        for (const skill of data.skills || []) next[skill.skill_id] = skill.level;
+        this.selected = next;
+        this.saveError = false;
+        this.saveMessage = 'Habilidades guardadas.';
+      } catch (err) {
+        this.saveError = true;
+        this.saveMessage = err.message;
+      } finally {
+        this.savingSkills = false;
+      }
     },
   },
 };
@@ -181,122 +183,88 @@ export default {
 
 <style scoped>
 .edit-profile-view {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  min-height: calc(100vh - var(--navbar-height, 4rem));
+  max-width: 720px;
+  margin: 0 auto;
 }
 
 .edit-profile-card {
-  max-width: 600px;
-  width: 100%;
   padding: 2rem;
 }
 
-.edit-profile-card h2 {
-  font-size: 2rem;
-  margin-bottom: 2rem;
-  text-align: center;
-  color: var(--color-text);
-}
-
-.profile-form, .password-form {
-  margin-bottom: 2.5rem;
+.profile-form {
   padding-bottom: 1.5rem;
   border-bottom: 1px solid var(--color-border);
 }
 
-.password-form {
-  border-bottom: none;
-  margin-bottom: 0;
-  padding-bottom: 0;
-}
-
-.profile-form h3, .password-form h3 {
-  font-size: 1.5rem;
-  margin-bottom: 1.5rem;
-  color: var(--color-text);
-}
-
-.form-group label {
-  display: block;
-  margin-bottom: 1rem;
-  font-weight: 500;
-  color: var(--color-text);
-}
-
-.profile-form .form-actions {
-  margin-top: 1.5rem;
+.form-actions {
   display: flex;
-  justify-content: center;
-  gap: 1rem;
+  justify-content: flex-start;
+  margin-top: 1rem;
 }
 
-.password-form .base-button {
-  margin-top: 1rem;
-  width: auto;
+.skills-section {
+  padding: 1.5rem 0;
+}
+
+.skills-help {
+  font-size: 0.88rem;
+  opacity: 0.75;
+  margin-bottom: 1rem;
+}
+
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.5rem;
+}
+
+.skill-row {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background-color: var(--color-background);
+}
+
+.skill-row.selected {
+  border-color: var(--color-primary);
+}
+
+.skill-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.level-control {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.level-control input[type="range"] {
+  flex: 1;
+  accent-color: var(--color-primary);
+}
+
+.level-value {
+  font-size: 0.75rem;
+  opacity: 0.7;
+  min-width: 30px;
+  text-align: right;
+}
+
+.error-box.ok {
+  background-color: rgba(40, 167, 69, 0.12);
+  border-color: rgba(40, 167, 69, 0.4);
+  border-left-color: #28a745;
+  color: #1e7e34;
 }
 
 .back-to-profile {
   text-align: center;
-  margin-top: 2rem;
-}
-
-.skills-selection {
-  margin-top: 0.5rem;
-}
-
-.available-skills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background-color: var(--color-card-bg);
-  min-height: 60px;
-}
-
-.skill-chip {
-  padding: 0.5rem 1rem;
-  border-radius: 20px;
-  background-color: var(--color-background);
-  border: 2px solid var(--color-border);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-  font-size: 0.9rem;
-}
-
-.skill-chip:hover {
-  border-color: var(--color-primary);
-  transform: translateY(-2px);
-}
-
-.skill-chip.selected {
-  background-color: var(--color-primary);
-  color: white;
-  border-color: var(--color-primary);
-}
-
-.skills-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  cursor: pointer;
-  user-select: none;
-  padding: 0.5rem;
-  border-radius: 4px;
-  transition: background-color 0.2s;
-}
-
-.skills-header:hover {
-  background-color: var(--color-card-shadow);
-}
-
-.toggle-icon {
-  font-size: 0.8rem;
-  color: var(--color-text);
-  opacity: 0.7;
+  margin-top: 1.5rem;
 }
 </style>

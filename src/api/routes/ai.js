@@ -1,0 +1,142 @@
+import express from "express";
+import { createRepository } from "../lib/repository.js";
+import { wrap, requireId, notFound } from "../lib/validate.js";
+import { requireAuth } from "../lib/token.js";
+import { matchScore, suggestions, explain, rankCandidates } from "../lib/matching.js";
+import { complete, readKey, PROVIDERS } from "../lib/ai-client.js";
+import { log } from "../lib/log.js";
+
+// The AI endpoints are asymmetric on purpose:
+//   - The deterministic score always runs, with or without a key.
+//   - The AI layer only rewrites the explanation. A provider outage degrades the
+//     prose, never the feature, and never the number the visitor trusts.
+
+export function aiRoutes(pool) {
+  const router = express.Router();
+  const repo = createRepository(pool);
+
+  router.get("/providers", (_req, res) => {
+    res.json({
+      providers: Object.entries(PROVIDERS).map(([id, meta]) => ({ id, label: meta.label })),
+      key_required: false,
+    });
+  });
+
+  // Candidate side: how well does this profile fit this job?
+  router.get("/fit/:jobId", requireAuth("user"), wrap(async (req, res) => {
+    const jobId = requireId(req.params.jobId);
+    const job = await repo.getJob(jobId);
+    if (!job) throw notFound("job not found");
+
+    const userSkills = await repo.userSkills(req.auth.id);
+    const match = matchScore(userSkills, job.skills);
+    const tips = suggestions(match, job.skills);
+
+    let narrative = explain(match, job.title);
+    let source = "local";
+
+    if (readKey(req)) {
+      try {
+        narrative = await complete(req, {
+          system:
+            "You explain a job match to a candidate in at most three sentences. " +
+            "Use only the data given. Do not invent skills, do not promise outcomes, " +
+            "do not mention being an AI. Write in the same language as the job title.",
+          prompt:
+            `Job: ${job.title}\n` +
+            `Score: ${match.score}/100\n` +
+            `Matched skills: ${match.matched.map((m) => `${m.name} at level ${m.level}/5`).join(", ") || "none"}\n` +
+            `Missing skills: ${match.missing.join(", ") || "none"}\n` +
+            `Other skills the candidate has: ${match.extra.slice(0, 8).join(", ") || "none"}`,
+          maxTokens: 220,
+        });
+        source = "model";
+      } catch (error) {
+        log.warn("fit narrative fell back", { message: error.message });
+      }
+    }
+
+    res.json({
+      job_id: jobId,
+      score: match.score,
+      matched: match.matched,
+      missing: match.missing,
+      extra: match.extra.slice(0, 12),
+      suggestions: tips,
+      narrative,
+      source,
+    });
+  }));
+
+  // Candidate side: what should this profile add to fit better?
+  router.get("/improve/:jobId", requireAuth("user"), wrap(async (req, res) => {
+    const jobId = requireId(req.params.jobId);
+    const job = await repo.getJob(jobId);
+    if (!job) throw notFound("job not found");
+    if (!readKey(req)) {
+      return res.status(400).json({ error: "missing_key", message: "add an API key to use AI features" });
+    }
+
+    const userSkills = await repo.userSkills(req.auth.id);
+    const match = matchScore(userSkills, job.skills);
+    const tips = suggestions(match, job.skills);
+
+    let plan;
+    try {
+      plan = await complete(req, {
+        system:
+          "You are a career coach. Produce a short, concrete plan: three numbered actions " +
+          "the candidate can take this month to become a better fit. No filler, no praise, " +
+          "no mention of being an AI. Base every action on the missing skills listed.",
+        prompt:
+          `Job: ${job.title}\nDescription: ${(job.description ?? "").slice(0, 600)}\n` +
+          `Missing skills: ${tips.map((t) => t.skill).join(", ") || "none"}\n` +
+          `Current skills: ${userSkills.map((s) => `${s.name} (${s.level}/5)`).join(", ")}`,
+        maxTokens: 500,
+      });
+    } catch (error) {
+      return res.status(error.status ?? 502).json({ error: error.code ?? "provider_error", message: error.message });
+    }
+
+    res.json({ job_id: jobId, score: match.score, missing: tips.map((t) => t.skill), plan, source: "model" });
+  }));
+
+  // Company side: rank the applicants for one job.
+  router.get("/candidates/:jobId", requireAuth("company"), wrap(async (req, res) => {
+    const jobId = requireId(req.params.jobId);
+    const job = await repo.getJob(jobId);
+    if (!job) throw notFound("job not found");
+    if (job.company_id !== req.auth.id) throw notFound("job not found for this company");
+
+    const applications = await repo.listApplications({
+      jobId, companyId: req.auth.id, sessionId: req.sessionId,
+    });
+
+    const candidates = await Promise.all(applications.map(async (app) => ({
+      application_id: app.application_id,
+      user_id: app.user_id,
+      name: `${app.first_name} ${app.last_name}`,
+      headline: app.headline,
+      status: app.status,
+      skills: await repo.userSkills(app.user_id),
+    })));
+
+    const ranked = rankCandidates(job.skills, candidates);
+    res.json({
+      job: { id: job.job_id, title: job.title },
+      candidates: ranked.map((c) => ({
+        application_id: c.application_id,
+        user_id: c.user_id,
+        name: c.name,
+        headline: c.headline,
+        status: c.status,
+        score: c.match.score,
+        matched: c.match.matched.map((m) => m.name),
+        missing: c.match.missing,
+      })),
+      source: "local",
+    });
+  }));
+
+  return router;
+}

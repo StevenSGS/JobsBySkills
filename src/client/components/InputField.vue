@@ -16,6 +16,7 @@
 <script>
 export default {
   name: 'InputField',
+  emits: ['update:modelValue'],
   props: {
     id: {
       type: String,

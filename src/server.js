@@ -1,194 +1,99 @@
 import express from "express";
-import sql from "mssql";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-import { createServer as createViteServer } from 'vite';
-import { configureRoutes } from './api/routes.js';
-import dotenv from 'dotenv';
+import pg from "pg";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { configureRoutes } from "./api/routes.js";
+import { rateLimit } from "./api/middleware/rate-limit.js";
+import { requestContext } from "./api/middleware/request-context.js";
+import { log } from "./api/lib/log.js";
+import { errorHandler, notFoundHandler } from "./api/middleware/errors.js";
 
-dotenv.config();
+const { Pool } = pg;
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const here = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-const port = 3000;
+const port = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === "production";
 
-app.use(express.json());
+// One pool for the whole process. pg manages its own connections, so there is
+// no reason to keep a single connection alive and reconnect it by hand.
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: Number(process.env.DB_POOL_MAX || 10),
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+  // Managed Postgres providers terminate TLS at the proxy; local compose does
+  // not speak TLS at all. One flag decides, instead of guessing per host.
+  ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : undefined,
+});
 
-const dbConfig = {
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  server: process.env.DB_SERVER,
-  database: process.env.DB_DATABASE,
-  port: parseInt(process.env.DB_PORT, 10),
-  options: {
-    encrypt: true,
-    trustServerCertificate: true,
-  },
-};
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "256kb" }));
+app.use(requestContext);
+app.use(rateLimit());
 
-let dbConnection;
+app.use("/api", configureRoutes(pool));
 
-const ensureDbExists = async (retries = 15) => {
-  while (retries > 0) {
-    console.log("Verificando DB...");
-    const masterDbConfig = { ...dbConfig, database: "master" };
-    let pool;
-    try {
-      pool = await sql.connect(masterDbConfig);
-      const dbName = dbConfig.database;
-      const checkDbQuery = `IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = '${dbName}') CREATE DATABASE [${dbName}];`;
-      await pool.request().query(checkDbQuery);
-      console.log("DB correcta.");
-      return;
-    } catch (err) {
-      console.error("Fallo al verificar DB. Reintentando...");
-      retries--;
-      if (retries === 0) throw err;
-      await new Promise((res) => setTimeout(res, 10000));
-    } finally {
-      if (pool) {
-        await pool.close();
-      }
-    }
-  }
-};
+// An unknown /api path must answer as an API error, not fall through to the SPA
+// catch-all and return index.html or an ENOENT from a missing build.
+app.use("/api", notFoundHandler);
 
-const connectWithRetry = async (retries = 15) => {
-  while (retries > 0) {
-    try {
-      console.log("Conectando a la DB...");
-      dbConnection = await sql.connect(dbConfig);
-      console.log("Conexion DB correcta.");
-      return;
-    } catch (err) {
-      console.error("Fallo la conexion. Reintentando...");
-      retries--;
-      if (retries === 0) throw err;
-      console.log(`Reintentando... (${retries})`);
-      await new Promise((res) => setTimeout(res, 10000));
-    }
-  }
-};
-
-const initializeDatabase = async () => {
-  const initScriptPath = process.env.DB_INIT_SCRIPT;
-  if (!initScriptPath) {
-    console.log("No se obtuvo el script de inicializacion (DB_INIT_SCRIPT).");
-    return;
-  }
-
+// Health is separate from the API surface on purpose: the platform probes it to
+// decide whether the instance is up, and it must not depend on route setup.
+app.get("/health", async (_req, res) => {
   try {
-    const tableCheck = await dbConnection
-      .request()
-      .query(
-        "SELECT COUNT(*) as count FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'"
-      );
-
-    if (tableCheck.recordset[0].count > 0) {
-      console.log("La base de datos está inicializada.");
-      return;
-    }
-
-    console.log(
-      `Inicializando la base de datos con el script: ${initScriptPath}`
-    );
-    const initSql = fs.readFileSync(initScriptPath, "utf8");
-    await dbConnection.request().query(initSql);
-    console.log(
-      "Script de inicializacion de la base de datos ejecutado con exito."
-    );
-  } catch (err) {
-    console.error(
-      `Error al ejecutar el script de inicializacion de la base de datos: ${err.message}`
-    );
-    throw err;
-  }
-};
-
-app.get("/api/db-test", async (req, res) => {
-  if (!dbConnection || !dbConnection.connected) {
-    return res
-      .status(500)
-      .send("La conexion a la base de datos no esta activa.");
-  }
-
-  try {
-    const dbState = {};
-    const tablesResult = await dbConnection
-      .request()
-      .query(
-        "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_CATALOG = db_name()"
-      );
-
-    const tableNames = tablesResult.recordset.map((row) => row.TABLE_NAME);
-
-    for (const tableName of tableNames) {
-      const columnsResult = await dbConnection
-        .request()
-        .input("tableName", sql.NVarChar, tableName)
-        .query(
-          "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = @tableName"
-        );
-
-      const dataResult = await dbConnection
-        .request()
-        .query(`SELECT * FROM ${tableName}`);
-
-      dbState[tableName] = {
-        columns: columnsResult.recordset,
-        data: dataResult.recordset,
-      };
-    }
-
-    res.json(dbState);
-  } catch (err) {
-    res
-      .status(500)
-      .json({
-        error: "Error al consultar la base de datos",
-        details: err.message,
-      });
+    const started = Date.now();
+    await pool.query("SELECT 1");
+    res.json({ status: "ok", db_ms: Date.now() - started });
+  } catch (error) {
+    res.status(503).json({ status: "degraded", error: error.message });
   }
 });
 
-async function startServer() {
-  try {
-    console.log("Iniciando...");
-    await ensureDbExists();
-    await connectWithRetry();
-    await initializeDatabase();
+if (isProduction) {
+  const dist = path.resolve(here, "../dist");
+  app.use(express.static(dist, { index: false, maxAge: "1h" }));
+  app.get("*", (_req, res) => res.sendFile(path.join(dist, "index.html")));
+}
 
-    app.use('/api', configureRoutes(dbConnection));
+app.use(notFoundHandler);
+app.use(errorHandler);
 
-    if (process.env.NODE_ENV !== "production") {
-      const vite = await createViteServer({
-        server: { middlewareMode: true },
-        appType: "custom",
-      });
-      app.use(vite.middlewares);
-    } else {
-      app.use(express.static(path.resolve(__dirname, "../dist")));
+async function waitForDatabase(attempts = 30) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      await pool.query("SELECT 1");
+      return;
+    } catch (error) {
+      log.warn("database not ready", { attempt, message: error.message });
+      await new Promise((resolve) => setTimeout(resolve, 2000));
     }
+  }
+  throw new Error("database unreachable after retries");
+}
 
-    app.use("*", (req, res, next) => {
-      if (req.originalUrl.startsWith("/api")) {
-        return next();
-      }
-      res.sendFile(path.resolve(__dirname, "..", "index.html"));
-    });
+async function start() {
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is required");
+    }
+    await waitForDatabase();
+    log.info("database ready");
 
-    app.listen(port, () => {
-      console.log(`Servidor activo en http://localhost:${port}`);
-      console.log("Servidor ejecutandose.");
-    });
-  } catch (err) {
-    console.error(
-      "No se pudo conectar o inicializar la base de datos o iniciar el servidor de desarrollo. El servidor no se puede iniciar.",
-      err
-    );
+    app.listen(port, () => log.info(`listening on http://localhost:${port}`));
+  } catch (error) {
+    log.error("cannot start", { message: error.message });
     process.exit(1);
   }
 }
 
-startServer();
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, async () => {
+    log.info("shutting down", { signal });
+    await pool.end().catch(() => {});
+    process.exit(0);
+  });
+}
+
+start();

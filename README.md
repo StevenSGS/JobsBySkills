@@ -1,83 +1,148 @@
 # JobsBySkills
 
-## 📖 Sobre el Proyecto
+[![CI](https://github.com/StevenSGS/JobsBySkills/actions/workflows/ci.yml/badge.svg)](https://github.com/StevenSGS/JobsBySkills/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-JobsBySkills nace de la idea de simplificar y humanizar la búsqueda de empleo. En lugar de centrarse únicamente en títulos o experiencias previas, esta plataforma tiene como objetivo conectar a profesionales con empresas a través de lo que realmente importa: **las habilidades que poseen**.
+**Español** · [English](README.en.md)
 
-El objetivo es crear un ecosistema donde los candidatos puedan mostrar su verdadero potencial y las empresas puedan encontrar al talento perfecto de una manera más eficiente y precisa. Con un conjunto de características robusto y una infraestructura sólida, el proyecto ha alcanzado una etapa de madurez funcional.
+Bolsa de empleo que empareja personas por habilidades comprobables en lugar de por títulos de puesto.
 
-Este repositorio contiene el proyecto **full-stack**, incluyendo la infraestructura, el backend y la base del frontend.
+![Portada](docs/screenshots/01-home.png)
 
----
+Un título como "ingeniero senior" comprime mucho contexto y pierde casi todo al cambiar de empresa. Una lista de habilidades es más estrecha, pero se puede verificar: el sistema compara lo que la oferta pide con lo que el perfil declara, y explica el resultado en lugar de devolver un número suelto.
 
-## ✨ Caracteristicas Actuales
+![Análisis de encaje](docs/screenshots/03-ai-fit-strong.png)
 
-El proyecto cuenta con una base sólida y un conjunto completo de funcionalidades que lo hacen una plataforma funcional y lista para su uso.
+## Arranque
 
-- 🏗️ **Infraestructura como Código:** Todo el entorno, desde la base de datos hasta la aplicación, está definido y orquestado con **Docker**, permitiendo un despliegue consistente y sin complicaciones en cualquier máquina.
+Solo requiere un motor de contenedores: Docker o Podman, indistintamente.
 
-- ⚙️ **Backend Robusto:** Un servidor **Node.js + Express** está activo, conectado a la base de datos y sirviendo una API RESTful completa con operaciones CRUD para todas las entidades principales de la aplicación.
+```sh
+git clone https://github.com/StevenSGS/JobsBySkills.git
+cd JobsBySkills
+./scripts/dev.sh
+```
 
-- 🔐 **Autenticación Completa:** Sistema de registro e inicio de sesión funcional para **Usuarios** y **Empresas**, con validaciones, manejo de sesiones y redirecciones basadas en roles (Admin/Cliente/Empresa).
+```
+engine:  podman
+compose: podman compose
 
-- 🎨 **Frontend Interactivo y Administrativo:** La interfaz de usuario, desarrollada con **Vue.js** y **Vite**, es robusta y reactiva. Incluye un dashboard administrativo completo para la gestión de usuarios, empleos y contenido, además de perfiles de usuario y empresa.
+ready: http://localhost:3000
+database: postgresql://localhost:5432
+```
 
-- 📖 **Gestión de Contenido (Blog):** La plataforma incluye una sección de blog completamente funcional, permitiendo a los administradores crear, editar y eliminar artículos.
+El script detecta qué motor hay disponible, elige el proveedor de compose que funciona en esa máquina y levanta base de datos y API con datos ficticios ya cargados. Es idempotente: ejecutarlo dos veces deja el mismo estado.
 
-- 🗃️ **Base de Datos Dinámica:** Al iniciar el entorno, un menú interactivo permite elegir con qué conjunto de datos inicializar la base de datos **SQL Server**.
+| Comando | Efecto |
+|---|---|
+| `./scripts/dev.sh` | Levanta todo y espera al health check |
+| `./scripts/dev.sh --fresh` | Borra el volumen y vuelve a sembrar |
+| `./scripts/dev.sh --status` | Muestra motor, contenedores y URLs |
+| `./scripts/dev.sh --logs` | Sigue el log de la API |
+| `./scripts/dev.sh --down` | Detiene sin borrar datos |
+| `./scripts/dev.sh --clean` | Detiene y borra el volumen |
 
-- ♻️ **Ciclo de Vida Controlado:** Los scripts de inicio se encargan de todo el ciclo de vida de la aplicación. ¡Cero configuración manual!
+Para forzar un motor concreto: `CONTAINER_ENGINE=podman ./scripts/dev.sh`.
 
----
+La detección resuelve tres cosas que no son obvias y que sí rompen al cambiar de motor:
 
-## 🛠️ Tecnologias Utilizadas
+| Problema | Solución |
+|---|---|
+| `podman compose` puede delegar en el plugin de Docker y fallar contra el socket de Podman | Se prefiere `podman-compose` independiente, y se rechaza el provider si es el de Docker |
+| Podman no resuelve nombres cortos de imagen sin TTY | Las imágenes van calificadas (`docker.io/library/...`) |
+| SELinux bloquea los volúmenes montados en Podman | `:z` en los bind mounts, que Docker ignora |
 
-- **Frontend:** Vue.js, Vite, Vue Router, Vuex Store
-- **Backend:** Node.js, Express.js
-- **Base de Datos:** Microsoft SQL Server 2019
-- **Contenedores:** Docker, Docker Compose
-- **Lenguajes:** Batch, Bash, CSS, HTML, JavaScript, JSON, T-SQL
+Ambos motores se prueban antes de dar el cambio por bueno.
 
----
+### Frontend en desarrollo
 
-## 🚀 Fases del Desarrollo
+```sh
+npm install
+npm run dev
+```
 
-El desarrollo del proyecto se completó a través de varias fases, culminando en una aplicación full-stack funcional.
+Vite sirve el frontend en `:5199` y hace proxy de `/api` al backend en `:3000`, así que el cliente usa la misma ruta relativa en desarrollo y en producción, sin ramas por entorno.
 
-### ✅ Fase 1: Fundamentos y Autenticación
+### Cuentas de la semilla
 
-- [X] Servidor web y API base.
-- [X] Conexión robusta a base de datos SQL Server.
-- [X] **Sistema de Autenticación:** Registro y Login para Clientes y Empresas.
-- [X] **Roles y Permisos:** Vistas y navegación diferenciada para Admin, Empresa y Cliente.
-- [X] **Panel de Administración:** Estructura inicial del Dashboard administrativo.
-- [X] **Gestión de Sesiones:** Persistencia y timeout por inactividad.
-- [X] Frontend funcional con Vue.js, Vite y Vue-Router.
+Contraseña `demo1234` para todas. Los datos son inventados; los dominios usan `example.com` y no resuelven.
 
-### ✅ Fase 2: Gestión de Empleos y Usuarios
+| Cuenta | Rol |
+|---|---|
+| `valeria.mendez@example.com` | Candidata, perfil frontend |
+| `tomas.arrieta@example.com` | Candidato, perfil datos |
+| `ines.robles@example.com` | Candidata, perfil plataforma |
+| `talent@northwind.example.com` | Empresa |
 
-- [X] **Gestión de Usuarios (CRUD Admin):** El administrador puede editar y eliminar perfiles de usuarios y empresas.
-- [X] **Publicación de Empleos:** Las empresas pueden crear y gestionar sus propias ofertas de trabajo.
-- [X] **Búsqueda y Filtro de Empleos:** Los candidatos pueden buscar empleos por título, empresa o habilidad.
-- [X] **Postulación a Empleos:** Los candidatos pueden aplicar a las ofertas de trabajo y ver el estado de sus postulaciones.
+## Arquitectura
 
-### ✅ Fase 3: Ecosistema de Contenido y Perfiles
+```
+src/
+├── server.js                 express, pool de pg, health, sirve el SPA
+└── api/
+    ├── routes/               un fichero por recurso
+    ├── lib/
+    │   ├── repository.js     todas las consultas, parametrizadas
+    │   ├── matching.js       puntuación, sin dependencias
+    │   ├── ai-client.js      adaptadores multi-proveedor
+    │   ├── token.js          firma y verificación HMAC
+    │   └── validate.js       validación de entrada
+    └── middleware/           sesión, rate limit, errores
+```
 
-- [X] **Gestión de Contenido (Blog):** CRUD completo para la creación y administración de artículos desde el panel de administrador.
-- [X] **Perfiles Públicos:** Vistas de perfil para usuarios y empresas.
-- [X] **Edición de Perfiles:** Los usuarios y empresas pueden editar la información de sus propios perfiles.
-- [X] **Gestión de Habilidades:** El sistema permite la asociación dinámica de habilidades con ofertas de trabajo.
-- [X] **Vista de Detalles del Empleo:** Una página dedicada para ver todos los detalles de una oferta de trabajo específica, incluyendo descripción, requisitos y habilidades.
+| Decisión | Motivo |
+|---|---|
+| Un solo `schema.sql` | Lo usan el compose local y la base gestionada del despliegue, así que no pueden divergir |
+| Consultas parametrizadas | Ninguna cadena llega a SQL, en ningún camino |
+| Puntuación sin dependencias | La lógica que decide sobre una persona se puede probar sin base de datos ni red |
+| Un módulo por recurso | Añadir un recurso es añadir un fichero, no tocar un router gigante |
+| Errores centralizados | Ninguna ruta construye respuestas de fallo, y nunca se filtra un stack |
 
----
+### Aislamiento entre visitantes
 
-## ⚡ Guia de Inicio Rapido
+La demo es pública y compartida. Cada visitante recibe un identificador de sesión opaco que viaja en la cabecera `x-demo-session`. Las filas que crea llevan ese identificador; las lecturas se filtran por él. Los datos de la semilla no tienen sesión y son visibles para todos.
 
-Para poner en marcha la aplicación:
+Un visitante nunca ve las postulaciones de otro. Hay pruebas dedicadas a esto, y se ejercita en cada petición de la suite.
 
-1.  Asegúrate de tener **Docker Desktop** instalado y en ejecución.
-2.  Ejecuta el script de inicio para tu sistema operativo:
-    -   **Windows**: `scripts\start.bat`
-    -   **Linux/macOS**: `bash ./scripts/start.sh`
-3.  Sigue las instrucciones en pantalla para seleccionar el script de la base de datos (en el primer inicio).
-4.  La aplicación estará activa en `http://localhost:3000`.
+### IA con la clave del visitante
+
+Las funciones de IA aceptan la clave del propio visitante. Vive en `sessionStorage`, se envía en una cabecera por petición y el servidor la usa y la descarta: no se guarda, no se registra y no se devuelve.
+
+| Proveedor | Protocolo |
+|---|---|
+| OpenAI, OpenRouter, Groq, Together, DeepSeek, llama.cpp, vLLM, Ollama, LM Studio | Chat Completions |
+| Anthropic | Messages |
+| Google Gemini | Generative Language |
+| Cualquier otro | URL base propia, solo https |
+
+Sin clave el análisis sigue funcionando con la puntuación por habilidades; solo se pierde la explicación redactada. La interfaz lo dice explícitamente.
+
+## Pruebas
+
+```sh
+npm run test:unit    # 12 pruebas, sin base de datos
+npm run test:api     # 23 pruebas contra un Postgres real
+```
+
+Las unitarias cubren la puntuación, que es lo que decide sobre una persona. Las de API arrancan el servidor contra la base sembrada y comprueban autenticación, aislamiento de sesión, aplicaciones, IA y errores.
+
+## Despliegue
+
+El despliegue existe para que el prototipo se pueda probar sin instalar nada, y es deliberadamente delgado: frontend estático en Cloudflare Pages, API en Render, Postgres en Neon. El workflow `.github/workflows/deploy.yml` lo dispara desde `main`, y cada destino se activa con una variable del repositorio. Sin esas variables, el workflow construye y no publica nada.
+
+El camino principal del proyecto es el local. El despliegue es una comodidad, no un requisito para entenderlo.
+
+## Compatibilidad
+
+Requiere Node 22 o superior, y Docker o Podman para el camino con contenedores.
+
+| Plataforma | Estado |
+|---|---|
+| Linux | Sí |
+| macOS | Sí |
+| Windows | Sí, con Docker Desktop o WSL |
+| FreeBSD | Parcial: la API corre, los contenedores dependen de jails |
+
+## Licencia
+
+MIT — ver [LICENSE](LICENSE). Todos los datos del repositorio son ficticios.

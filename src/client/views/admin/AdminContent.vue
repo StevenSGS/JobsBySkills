@@ -1,199 +1,155 @@
 <template>
-  <div class="admin-view">
+  <div class="admin-users-view">
     <div class="header-actions">
-      <h2>Gestión de Contenido</h2>
-      <button class="primary-btn" @click="openCreateModal">
-        <i class="fas fa-plus"></i> Nuevo Post
-      </button>
+      <h2 class="section-heading">Blog</h2>
+      <BaseButton type="primary" @click="toggleForm">{{ showForm ? 'Cancelar' : 'Nuevo post' }}</BaseButton>
     </div>
 
-    <div v-if="isLoading" class="loading-state">
-      Cargando artículos...
-    </div>
+    <div v-if="message" class="error-box" :class="{ ok: !messageError }">{{ message }}</div>
 
-    <div v-else-if="error" class="error-state">
-      {{ error }}
-    </div>
-
-    <div v-else class="table-container">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Título</th>
-            <th>Autor</th>
-            <th>Fecha</th>
-            <th>Acciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="post in posts" :key="post.id">
-            <td>{{ post.id }}</td>
-            <td>{{ post.title }}</td>
-            <td>{{ post.author }}</td>
-            <td>{{ formatDate(post.date) }}</td>
-            <td class="actions">
-              <button class="action-btn edit" @click="openEditModal(post)">Editar</button>
-              <button class="action-btn delete" @click="confirmDelete(post)">Eliminar</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-        <BaseModal
-          v-if="showModal"
-          :title="modalTitle"      @close="closeModal"
-      @save="saveChanges"
-    >
-      <div class="edit-form">
-        <div class="form-group">
-          <label>Título</label>
-          <input v-model="form.title" class="modal-input" />
+    <BaseCard v-if="showForm" class="create-card">
+      <form @submit.prevent="createPost" class="form-stack">
+        <InputField id="postTitle" label="Título" type="text" v-model="draft.title" required />
+        <InputField id="postExcerpt" label="Extracto" type="text" v-model="draft.excerpt" />
+        <div>
+          <label class="field-label" for="postContent">Contenido</label>
+          <textarea id="postContent" v-model="draft.content" class="text-field" rows="6"></textarea>
         </div>
-        <div class="form-group">
-          <label>Autor</label>
-          <select v-model="form.authorId" class="modal-input">
-            <option value="">Seleccionar autor...</option>
-            <option v-for="user in allUsers" :key="user.id" :value="user.id">
-              {{ user.name }}
-            </option>
-          </select>
-        </div>
-         <div class="form-group">
-          <label>Contenido</label>
-          <textarea v-model="form.content" class="modal-input textarea"></textarea>
+        <BaseButton type="primary" native-type="submit">{{ saving ? 'publicando...' : 'Publicar' }}</BaseButton>
+      </form>
+    </BaseCard>
+
+    <LoadState :loading="loading" :error="error" loading-text="cargando artículos..." retry @retry="load" />
+
+    <table v-if="!loading && !error" class="data-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Título</th>
+          <th>Autor</th>
+          <th>Publicado</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="post in posts" :key="post.post_id">
+          <td>{{ post.post_id }}</td>
+          <td>{{ post.title }}</td>
+          <td>{{ `${post.first_name || ''} ${post.last_name || ''}`.trim() || 'Anónimo' }}</td>
+          <td>{{ formatDate(post.published_at) }}</td>
+          <td>
+            <router-link :to="{ name: 'BlogPost', params: { slug: post.slug } }">ver</router-link>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p v-if="!loading && !error && !posts.length" class="empty-state">Todavía no hay artículos.</p>
+
+    <section class="reviews-section">
+      <h2 class="section-heading">Reseñas de la demo</h2>
+      <p v-if="reviewsError" class="error-box">{{ reviewsError }}</p>
+      <div v-if="reviews.length" class="reviews-list">
+        <div v-for="review in reviews" :key="review.review_id" class="review-item">
+          <div class="review-head">
+            <strong>{{ review.reviewer_name }}</strong>
+            <span class="review-rating">{{ '★'.repeat(review.rating) }}</span>
+          </div>
+          <p class="review-role">{{ review.reviewer_role }} · {{ review.company_name }}</p>
+          <p class="review-comment">{{ review.comment }}</p>
         </div>
       </div>
-    </BaseModal>
-    
-    <ConfirmModal
-      :show="showDeleteModal"
-      title="Eliminar Post"
-      message="¿Estás seguro de que deseas eliminar este post? Esta acción no se puede deshacer."
-      variant="danger"
-      confirmButtonText="Eliminar"
-      @confirm="deletePost"
-      @cancel="showDeleteModal = false"
-    />
+      <p v-else-if="!reviewsError" class="empty-state">Sin reseñas todavía.</p>
+    </section>
   </div>
 </template>
 
 <script>
-import BaseModal from '../../components/BaseModal.vue';
-import ConfirmModal from '../../components/ConfirmModal.vue';
-import { loadRecord, saveRecord } from '../../utils/dataHandler';
+import BaseCard from '../../components/BaseCard.vue';
+import BaseButton from '../../components/BaseButton.vue';
+import InputField from '../../components/InputField.vue';
+import LoadState from '../../components/LoadState.vue';
+import client from '../../api/client';
+import { formatDate } from '../../utils/format';
 
 export default {
   name: 'AdminContent',
-  components: { BaseModal, ConfirmModal },
+  components: { BaseCard, BaseButton, InputField, LoadState },
   data() {
     return {
       posts: [],
-      allUsers: [],
-      isLoading: false,
+      reviews: [],
+      reviewsError: '',
+      showForm: false,
+      draft: { title: '', excerpt: '', content: '' },
+      loading: true,
       error: '',
-      showModal: false,
-      showDeleteModal: false,
-      deletingPost: null,
-      editingPost: null,
-      form: {},
-      modalTitle: ''
+      saving: false,
+      message: '',
+      messageError: false,
     };
   },
-  async mounted() {
-    await this.loadPosts();
-    await this.loadUsers();
+  mounted() {
+    this.load();
+    this.loadReviews();
   },
   methods: {
-    async loadPosts() {
-      this.isLoading = true;
+    formatDate,
+    toggleForm() {
+      this.showForm = !this.showForm;
+      if (!this.showForm) this.draft = { title: '', excerpt: '', content: '' };
+    },
+    async load() {
+      this.loading = true;
+      this.error = '';
       try {
-        this.posts = await loadRecord('/api/blog');
+        const data = await client.get('/blog', { auth: false });
+        this.posts = data.posts || [];
       } catch (err) {
-        this.error = 'Error al cargar posts';
+        this.error = err.message;
       } finally {
-        this.isLoading = false;
+        this.loading = false;
       }
     },
-    async loadUsers() {
+    async loadReviews() {
+      this.reviewsError = '';
       try {
-        const users = await loadRecord('/api/users');
-        const companies = await loadRecord('/api/companies');
-        this.allUsers = [
-          ...users.map(u => ({ id: u.id, name: `${u.firstName} ${u.lastName}` })),
-          ...companies.map(c => ({ id: c.id, name: c.companyName }))
-        ];
+        const data = await client.get('/admin/reviews', { auth: false });
+        this.reviews = data.reviews || [];
       } catch (err) {
-        console.error('Error loading users:', err);
+        this.reviewsError = err.message;
       }
     },
-    formatDate(dateString) {
-      if (!dateString) return 'N/A';
-      return new Date(dateString).toLocaleDateString();
-    },
-    openCreateModal() {
-      this.editingPost = null;
-      this.form = {
-        title: '',
-        authorId: '',
-        content: ''
-      };
-      this.modalTitle = 'Crear Publicación';
-      this.showModal = true;
-    },
-        openEditModal(post) {
-          this.editingPost = post;
-          this.form = {
-            title: post.title,
-            authorId: post.authorId || '',
-            content: post.content || '',
-            excerpt: post.excerpt || ''
-          };
-          this.modalTitle = 'Editar Publicación';
-          this.showModal = true;
-        },    closeModal() {
-      this.showModal = false;
-      this.editingPost = null;
-      this.form = {};
-    },
-    async saveChanges() {
+    async createPost() {
+      this.saving = true;
+      this.message = '';
       try {
-        if (this.editingPost) {
-          await saveRecord('/api/blog', this.editingPost.id, this.form);
-        } else {
-          await saveRecord('/api/blog', null, this.form);
-        }
-        this.showModal = false;
-        await this.loadPosts();
+        await client.post('/blog', {
+          title: this.draft.title,
+          excerpt: this.draft.excerpt || undefined,
+          content: this.draft.content || undefined,
+        }, { auth: false });
+        this.messageError = false;
+        this.message = 'Post publicado.';
+        this.showForm = false;
+        this.draft = { title: '', excerpt: '', content: '' };
+        await this.load();
       } catch (err) {
-        this.error = 'Error al guardar';
+        this.messageError = true;
+        this.message = err.message;
+      } finally {
+        this.saving = false;
       }
     },
-    confirmDelete(post) {
-      this.deletingPost = post;
-      this.showDeleteModal = true;
-    },
-    async deletePost() {
-      try {
-        await fetch(`/api/blog/${this.deletingPost.id}`, { method: 'DELETE' });
-        this.showDeleteModal = false;
-        this.deletingPost = null;
-        await this.loadPosts();
-      } catch (err) {
-        this.error = 'Error al eliminar';
-      }
-    }
-  }
+  },
 };
 </script>
 
 <style scoped>
-.admin-view {
+.admin-users-view {
   background-color: var(--color-card-bg);
   padding: 1.5rem;
   border-radius: 8px;
-  box-shadow: 0 2px 4px var(--color-card-shadow);
-  color: var(--color-text);
   border: 1px solid var(--color-border);
 }
 
@@ -201,27 +157,13 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 2rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
 }
 
-.primary-btn {
-  background-color: var(--color-primary);
-  color: white;
-  border: none;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 0.5rem;
-  font-weight: 500;
-  min-width: 140px;
-}
-
-.primary-btn:hover {
-  opacity: 0.9;
+.create-card {
+  margin-bottom: 1.5rem;
 }
 
 .data-table {
@@ -231,70 +173,61 @@ export default {
 
 .data-table th,
 .data-table td {
-  padding: 1rem;
+  padding: 0.8rem;
   text-align: left;
   border-bottom: 1px solid var(--color-border);
-  color: var(--color-text);
+  font-size: 0.9rem;
 }
 
 .data-table th {
   font-weight: 600;
-  color: var(--color-text);
-  background-color: var(--color-card-shadow);
-}
-
-.action-btn {
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--color-border);
-  background: var(--color-card-bg);
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.85rem;
-  color: var(--color-text);
-}
-
-.action-btn:hover {
-  background-color: var(--color-card-shadow);
-}
-
-.loading-state, .error-state {
-  text-align: center;
-  padding: 3rem;
-  color: var(--color-text);
-  opacity: 0.7;
-}
-
-.error-state { color: #e74c3c; opacity: 1; }
-
-.form-group {
-  margin-bottom: 1rem;
-}
-
-.form-group label {
-  display: block;
-  margin-bottom: 0.5rem;
-  font-size: 0.9rem;
-  color: var(--color-text);
-  opacity: 0.9;
-}
-
-.modal-input {
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
   background-color: var(--color-background);
-  color: var(--color-text);
-  font-size: 0.95rem;
 }
 
-.modal-input:focus {
-  outline: none;
-  border-color: var(--color-primary);
+.reviews-section {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border);
 }
 
-.textarea {
-  min-height: 80px;
-  resize: vertical;
+.reviews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.review-item {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background-color: var(--color-background);
+}
+
+.review-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.review-rating {
+  color: #f0ad4e;
+  letter-spacing: 0.1em;
+}
+
+.review-role {
+  font-size: 0.8rem;
+  opacity: 0.65;
+  margin-bottom: 0.35rem;
+}
+
+.review-comment {
+  font-size: 0.9rem;
+}
+
+.error-box.ok {
+  background-color: rgba(40, 167, 69, 0.12);
+  border-color: rgba(40, 167, 69, 0.4);
+  border-left-color: #28a745;
+  color: #1e7e34;
 }
 </style>

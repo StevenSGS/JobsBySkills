@@ -1,142 +1,181 @@
 <template>
   <div class="company-request-details-view container">
-    <BaseCard>
+    <LoadState :loading="loading" :error="loadError" loading-text="cargando la oferta..." retry @retry="load" />
+
+    <BaseCard v-if="!loading && !loadError">
       <div class="request-header">
-        <h1>{{ isNewRequest ? 'Crear Nueva Solicitud' : ' ' + request.title }}</h1>
-        <p v-if="!isNewRequest" class="request-status">Estado: <span :class="['status-tag', request.status.toLowerCase()]">{{ request.status }}</span></p>
+        <h1>{{ isNew ? 'Nueva oferta' : form.title }}</h1>
+        <p v-if="!isNew" class="request-meta">
+          <span class="status-tag" :class="form.status">{{ statusLabel(form.status) }}</span>
+        </p>
       </div>
 
-      <form @submit.prevent="saveRequest" class="request-form">
-        <InputField
-          id="requestTitle"
-          label="Título de la Solicitud"
-          type="text"
-          v-model="request.title"
-          required
-        />
-        <div class="form-group">
-          <label for="requestDescription">Descripción</label>
-          <textarea
-            id="requestDescription"
-            v-model="request.description"
-            rows="8"
-            class="textarea-field"
-          ></textarea>
+      <div v-if="saveMessage" class="error-box" :class="{ ok: !saveError }">{{ saveMessage }}</div>
+
+      <div v-if="!isNew" class="info-box readonly-note">
+        La API no expone edición de contenido: una oferta publicada solo cambia de estado.
+      </div>
+
+      <div v-if="!isNew" class="readonly-summary">
+        <p v-if="form.description">{{ form.description }}</p>
+        <p class="summary-meta">
+          <span v-if="form.location">{{ form.location }}</span>
+          <span v-if="form.modality"> · {{ modalityLabel(form.modality) }}</span>
+          <span v-if="form.seniority"> · {{ seniorityLabel(form.seniority) }}</span>
+        </p>
+        <p v-if="salary" class="summary-salary">{{ salary }}</p>
+        <div v-if="form.skillIds.length" class="skills-readonly">
+          <span v-for="skill in selectedSkillNames" :key="skill" class="skill-chip selected">{{ skill }}</span>
         </div>
-        <InputField
-          id="requestLocation"
-          label="Ubicación"
-          type="text"
-          v-model="request.location"
-        />
-        <div class="form-group" v-if="!isNewRequest">
-          <label for="requestStatus">Estado</label>
-          <select id="requestStatus" v-model="request.status" class="input-field">
-            <option value="Activa">Activa</option>
-            <option value="Pendiente">Pendiente</option>
-            <option value="Cerrada">Cerrada</option>
+        <div v-if="requirementsInput" class="requirements-readonly">
+          <h3 class="section-heading">Requisitos</h3>
+          <ul>
+            <li v-for="line in requirementsInput.split('\n')" :key="line">{{ line }}</li>
+          </ul>
+        </div>
+        <div class="status-control">
+          <label class="field-label" for="status">Estado de la oferta</label>
+          <select id="status" v-model="form.status" class="text-field" @change="changeStatus">
+            <option value="open">Abierta</option>
+            <option value="closed">Cerrada</option>
+            <option value="draft">Borrador</option>
           </select>
         </div>
+      </div>
 
-        <div class="form-group">
-          <label>Habilidades Requeridas</label>
+      <form v-if="isNew" @submit.prevent="save" class="form-stack">
+        <InputField id="title" label="Título de la oferta" type="text" v-model="form.title" required />
+
+        <div>
+          <label class="field-label" for="description">Descripción</label>
+          <textarea id="description" v-model="form.description" class="text-field" rows="7"></textarea>
+        </div>
+
+        <div class="grid-3">
+          <InputField id="location" label="Ubicación" type="text" v-model="form.location" />
+          <div>
+            <label class="field-label" for="modality">Modalidad</label>
+            <select id="modality" v-model="form.modality" class="text-field">
+              <option value="">Sin definir</option>
+              <option value="remote">Remoto</option>
+              <option value="hybrid">Híbrido</option>
+              <option value="onsite">Presencial</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="seniority">Seniority</label>
+            <select id="seniority" v-model="form.seniority" class="text-field">
+              <option value="">Sin definir</option>
+              <option value="junior">Junior</option>
+              <option value="mid">Intermedio</option>
+              <option value="senior">Senior</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <InputField id="salaryMin" label="Salario mínimo" type="number" v-model="form.salaryMin" />
+          <InputField id="salaryMax" label="Salario máximo" type="number" v-model="form.salaryMax" />
+        </div>
+
+        <div>
+          <label class="field-label">Habilidades requeridas</label>
           <div class="skills-selection">
-            <div class="available-skills">
-              <span 
-                v-for="skill in availableSkills" 
-                :key="skill"
-                :class="['skill-chip', { selected: request.skills.includes(skill) }]"
-                @click="toggleSkill(skill)"
-              >
-                {{ skill }}
-              </span>
+            <button
+              v-for="skill in allSkills"
+              :key="skill.skill_id"
+              type="button"
+              :class="['skill-chip', { selected: form.skillIds.includes(skill.skill_id) }]"
+              @click="toggleSkill(skill.skill_id)"
+            >
+              {{ skill.name }}
+            </button>
+          </div>
+          <p class="hint">El orden de las habilidades no importa; el análisis usa el peso que el servidor asigna.</p>
+        </div>
+
+        <div>
+          <label class="field-label" for="requirements">Requisitos (uno por línea)</label>
+          <textarea id="requirements" v-model="requirementsInput" class="text-field" rows="4"
+            placeholder="Tres años de experiencia con Vue"></textarea>
+        </div>
+
+        <div class="form-actions">
+          <BaseButton type="primary" native-type="submit">{{ saving ? 'guardando...' : 'Publicar oferta' }}</BaseButton>
+          <BaseButton type="secondary" @click="$router.push('/company/requests')">Cancelar</BaseButton>
+        </div>
+      </form>
+
+      <section v-if="!isNew" class="applicants-section">
+        <div class="applicants-header">
+          <h2 class="section-heading">Postulantes ({{ applicants.length }})</h2>
+          <BaseButton type="secondary" :disabled="rankLoading" @click="rankCandidates">
+            {{ rankLoading ? 'puntuando...' : 'Ranking por habilidades' }}
+          </BaseButton>
+        </div>
+
+        <p v-if="rankError" class="error-box">{{ rankError }}</p>
+
+        <div v-if="ranking.length" class="ranking-list">
+          <p class="ranking-note">Ordenado por encaje con las habilidades pedidas.</p>
+          <div v-for="(candidate, index) in ranking" :key="candidate.application_id" class="candidate-card">
+            <div class="rank-badge">{{ index + 1 }}</div>
+            <div class="candidate-body">
+              <div class="candidate-top">
+                <div>
+                  <h4>{{ candidate.name }}</h4>
+                  <p v-if="candidate.headline" class="candidate-headline">{{ candidate.headline }}</p>
+                </div>
+                <span class="status-tag" :class="candidate.status">{{ statusLabel(candidate.status) }}</span>
+              </div>
+              <div class="score-bar">
+                <div class="score-fill" :class="scoreBucket(candidate.score)" :style="{ width: `${candidate.score}%` }"></div>
+                <span class="score-label">{{ candidate.score }}/100</span>
+              </div>
+              <p class="candidate-skills">
+                <span class="matched-label">Coinciden:</span>
+                {{ candidate.matched.length ? candidate.matched.join(', ') : 'ninguna' }}
+              </p>
+              <p v-if="candidate.missing.length" class="candidate-skills missing">
+                <span class="missing-label">Faltan:</span> {{ candidate.missing.join(', ') }}
+              </p>
             </div>
           </div>
         </div>
 
-        <div class="form-group">
-          <label for="requirements">Requisitos (uno por línea)</label>
-          <textarea
-            id="requirements"
-            v-model="requirementsInput"
-            rows="4"
-            class="textarea-field"
-            placeholder="- 3 años de experiencia..."
-          ></textarea>
-        </div>
-
-        <div class="form-actions">
-          <BaseButton type="primary">{{ isNewRequest ? 'Publicar Solicitud' : 'Guardar Cambios' }}</BaseButton>
-          <BaseButton type="secondary" @click="cancelEdit">Cancelar</BaseButton>
-        </div>
-      </form>
-
-      <div v-if="!isNewRequest && applicants.length > 0" class="applicants-section">
-        <div class="applicants-header">
-          <h3>Postulantes ({{ applicants.length }})</h3>
-          <BaseButton type="primary" @click="filterWithAI">Filtrar con IA</BaseButton>
-        </div>
-        <div class="applicants-list">
-          <div v-for="applicant in applicants" :key="applicant.id" class="applicant-card">
+        <div v-if="applicants.length" class="applicants-list">
+          <div v-for="app in applicants" :key="app.application_id" class="applicant-card">
             <div class="applicant-info">
-              <h4 @click="viewApplicantProfile(applicant.userId)" class="applicant-name">{{ applicant.name }}</h4>
-              <p class="applicant-email">{{ applicant.email }}</p>
-              <p class="applicant-date">Postulado: {{ applicant.appliedDate }}</p>
+              <h4>{{ app.first_name }} {{ app.last_name }}</h4>
+              <p v-if="app.headline" class="applicant-headline">{{ app.headline }}</p>
+              <p class="applicant-email">{{ app.email }}</p>
+              <p class="applicant-date">Postulado el {{ formatDate(app.applied_at) }}</p>
+              <p v-if="app.cover_note" class="applicant-note">«{{ app.cover_note }}»</p>
             </div>
             <div class="applicant-status">
-              <select 
-                v-model="applicant.status" 
-                @change="updateApplicationStatus(applicant)"
-                class="status-select"
+              <select
+                class="text-field status-select"
+                :value="app.status"
+                @change="updateStatus(app, $event.target.value)"
+                :aria-label="`Estado de ${app.first_name}`"
               >
-                <option value="Pendiente">Pendiente</option>
-                <option value="Revisando">Revisando</option>
-                <option value="Aceptada">Aceptada</option>
-                <option value="Rechazada">Rechazada</option>
+                <option value="reviewing">En revisión</option>
+                <option value="interview">Entrevista</option>
+                <option value="accepted">Aceptada</option>
+                <option value="rejected">Rechazada</option>
               </select>
             </div>
           </div>
         </div>
-      </div>
+        <p v-else class="empty-state">Todavía no hay postulantes para esta oferta.</p>
+      </section>
 
       <div class="back-to-requests">
         <router-link to="/company/requests">
-          <BaseButton type="text">&larr; Volver a Mis Solicitudes</BaseButton>
+          <BaseButton type="text">&larr; Volver a mis ofertas</BaseButton>
         </router-link>
-        <BaseButton type="danger" @click="confirmDeleteJob">Eliminar Solicitud</BaseButton>
       </div>
     </BaseCard>
-    
-    <ConfirmModal
-      :show="showDeleteModal"
-      title="Eliminar Solicitud de Empleo"
-      message="¿Estás seguro de que deseas eliminar esta solicitud? Se eliminarán también todas las postulaciones asociadas."
-      variant="danger"
-      confirmButtonText="Eliminar"
-      @confirm="deleteJob"
-      @cancel="showDeleteModal = false"
-    />
-
-    <BaseModal v-if="showAiResultsModal" @close="closeAiModal" title="Análisis de Candidatos por IA">
-      <div v-if="isAiLoading" class="loading-spinner-container">
-        <div class="spinner"></div>
-        <p>Analizando candidatos...</p>
-      </div>
-      <div v-else-if="aiError" class="error-message">
-        <p>Hubo un error al procesar la solicitud:</p>
-        <p>{{ aiError }}</p>
-      </div>
-      <div v-else-if="aiResults.length > 0" class="ai-results-list">
-        <div v-for="(result, index) in aiResults" :key="result.userId" class="ai-candidate-card">
-          <div class="rank-badge">{{ index + 1 }}</div>
-          <div class="ai-candidate-info">
-            <h4>{{ result.name }}</h4>
-            <p>{{ result.justificacion }}</p>
-          </div>
-        </div>
-      </div>
-      <p v-else>No se encontraron resultados.</p>
-    </BaseModal>
   </div>
 </template>
 
@@ -144,10 +183,21 @@
 import BaseCard from '../../components/BaseCard.vue';
 import BaseButton from '../../components/BaseButton.vue';
 import InputField from '../../components/InputField.vue';
-import ConfirmModal from '../../components/ConfirmModal.vue';
-import BaseModal from '../../components/BaseModal.vue';
-import authStore from '../../store/authStore';
-import { saveRecord, loadRecord } from '../../utils/dataHandler';
+import LoadState from '../../components/LoadState.vue';
+import client from '../../api/client';
+import { statusLabel, formatDate, modalityLabel, seniorityLabel, formatSalary } from '../../utils/format';
+
+const emptyForm = () => ({
+  title: '',
+  description: '',
+  location: '',
+  modality: '',
+  seniority: '',
+  salaryMin: '',
+  salaryMax: '',
+  status: 'open',
+  skillIds: [],
+});
 
 export default {
   name: 'CompanyRequestDetailsView',
@@ -155,184 +205,164 @@ export default {
     BaseCard,
     BaseButton,
     InputField,
-    ConfirmModal,
-    BaseModal,
+    LoadState,
   },
   data() {
     return {
-      request: {
-        id: null,
-        title: '',
-        status: 'Pendiente',
-        date: new Date().toLocaleDateString('es-ES'),
-        description: '',
-        location: '',
-        skills: [],
-        requirements: [],
-      },
-      availableSkills: [],
+      form: emptyForm(),
       requirementsInput: '',
+      allSkills: [],
       applicants: [],
-      viewingProfile: null,
-      showDeleteModal: false,
-      showAiResultsModal: false,
-      isAiLoading: false,
-      aiResults: [],
-      aiError: null,
+      ranking: [],
+      loading: true,
+      loadError: '',
+      saving: false,
+      saveMessage: '',
+      saveError: false,
+      rankLoading: false,
+      rankError: '',
     };
   },
   computed: {
-    isNewRequest() {
-      return this.$route.params.id === 'new';
+    isNew() {
+      return this.$route.name === 'NewCompanyRequest';
+    },
+    salary() {
+      return formatSalary(this.form.salaryMin, this.form.salaryMax);
+    },
+    selectedSkillNames() {
+      return this.allSkills
+        .filter((skill) => this.form.skillIds.includes(skill.skill_id))
+        .map((skill) => skill.name);
     },
   },
-  async created() {
-    const skillsData = await loadRecord('/api/skills');
-    if (skillsData) {
-      this.availableSkills = skillsData.map(s => s.name);
-    }
-
-    if (!this.isNewRequest) {
-      const requestId = parseInt(this.$route.params.id);
-      const jobData = await loadRecord(`/api/jobs/${requestId}`);
-      
-      if (jobData) {
-        this.request = {
-          id: jobData.id,
-          title: jobData.title,
-          status: jobData.status || 'Activa',
-          date: new Date().toLocaleDateString('es-ES'),
-          description: jobData.description,
-          location: jobData.location,
-          skills: jobData.skills || [],
-          requirements: jobData.requirements || [],
-        };
-        this.requirementsInput = this.request.requirements.join('\n');
-        
-        const applicantsData = await loadRecord(`/api/applications/job/${requestId}`);
-        if (applicantsData) {
-          this.applicants = applicantsData;
-        }
-      } else {
-        this.$router.push('/company/requests');
+  mounted() {
+    this.load();
+  },
+  watch: {
+    '$route.fullPath'() {
+      if (this.$route.name === 'NewCompanyRequest' || this.$route.name === 'CompanyRequestDetails') {
+        this.form = emptyForm();
+        this.requirementsInput = '';
+        this.applicants = [];
+        this.ranking = [];
+        this.saveMessage = '';
+        this.rankError = '';
+        this.load();
       }
-    }
+    },
   },
   methods: {
-    toggleSkill(skill) {
-      if (this.request.skills.includes(skill)) {
-        this.request.skills = this.request.skills.filter(s => s !== skill);
-      } else {
-        this.request.skills.push(skill);
-      }
+    statusLabel,
+    formatDate,
+    modalityLabel,
+    seniorityLabel,
+    scoreBucket(score) {
+      if (score >= 70) return 'high';
+      if (score >= 40) return 'mid';
+      return 'low';
     },
-    async saveRequest() {
-      const companyId = authStore.state.userData?.id;
-      
-      if (!companyId) {
-        this.$router.push('/company/login');
-        return;
-      }
-      
-      const requirements = this.requirementsInput.split('\n').map(r => r.trim()).filter(r => r);
-      
-      const payload = {
-        companyId,
-        title: this.request.title,
-        description: this.request.description,
-        location: this.request.location,
-        status: this.request.status,
-        skills: this.request.skills,
-        requirements
-      };
+    async load() {
+      this.loading = true;
+      this.loadError = '';
+      try {
+        const skills = await client.get('/skills', { auth: false });
+        this.allSkills = skills.skills || [];
 
-      let result;
-      if (this.isNewRequest) {
-        result = await saveRecord(
-          '/api/jobs',
-          'POST',
-          payload,
-          'Solicitud creada correctamente'
-        );
-      } else {
-        result = await saveRecord(
-          `/api/jobs/${this.request.id}`,
-          'PUT',
-          payload,
-          'Solicitud actualizada correctamente'
-        );
-      }
-
-      if (result) {
-        this.$router.push('/company/requests');
-      }
-    },
-    cancelEdit() {
-      this.$router.push('/company/requests');
-    },
-    async updateApplicationStatus(applicant) {
-      try {
-        await fetch(`/api/applications/${applicant.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: applicant.status })
-        });
-      } catch (err) {
-        console.error('Error updating status:', err);
-      }
-    },
-    viewApplicantProfile(userId) {
-      this.$router.push(`/user/${userId}`);
-    },
-    confirmDeleteJob() {
-      this.showDeleteModal = true;
-    },
-    async deleteJob() {
-      try {
-        await fetch(`/api/jobs/${this.$route.params.id}`, { method: 'DELETE' });
-        this.$router.push('/company/requests');
-      } catch (err) {
-        console.error('Error deleting job:', err);
-      }
-    },
-    async filterWithAI() {
-      this.showAiResultsModal = true;
-      this.isAiLoading = true;
-      this.aiError = null;
-      
-      try {
-        const response = await fetch('/api/ai/match-candidates', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jobId: this.request.id })
-        });
-        
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || 'Error del servidor');
-        }
-        
-        const rankedResults = await response.json();
-        
-        this.aiResults = rankedResults.map(result => {
-          const applicant = this.applicants.find(a => a.userId === result.userId);
-          return {
-            ...result,
-            name: applicant ? applicant.name : 'Candidato Desconocido',
+        if (!this.isNew) {
+          const data = await client.get(`/jobs/${this.$route.params.id}`, { auth: false });
+          const job = data.job;
+          this.form = {
+            title: job.title || '',
+            description: job.description || '',
+            location: job.location || '',
+            modality: job.modality || '',
+            seniority: job.seniority || '',
+            salaryMin: job.salary_min ?? '',
+            salaryMax: job.salary_max ?? '',
+            status: job.status || 'open',
+            skillIds: (job.skills || []).map((skill) => skill.skill_id),
           };
-        });
-        
+          this.requirementsInput = (job.requirements || []).map((req) => req.requirement).join('\n');
+          await this.loadApplicants();
+        }
       } catch (err) {
-        this.aiError = err.message;
+        this.loadError = err.message;
       } finally {
-        this.isAiLoading = false;
+        this.loading = false;
       }
     },
-    closeAiModal() {
-      this.showAiResultsModal = false;
-      this.aiResults = [];
-      this.aiError = null;
-    }
+    async loadApplicants() {
+      const data = await client.get('/applications/company');
+      this.applicants = (data.applications || []).filter(
+        (app) => Number(app.job_id) === Number(this.$route.params.id),
+      );
+    },
+    toggleSkill(skillId) {
+      if (this.form.skillIds.includes(skillId)) {
+        this.form.skillIds = this.form.skillIds.filter((id) => id !== skillId);
+      } else {
+        this.form.skillIds = [...this.form.skillIds, skillId];
+      }
+    },
+    async save() {
+      this.saving = true;
+      this.saveMessage = '';
+      try {
+        const payload = {
+          title: this.form.title,
+          description: this.form.description || null,
+          location: this.form.location || null,
+          modality: this.form.modality || null,
+          seniority: this.form.seniority || null,
+          salaryMin: this.form.salaryMin === '' ? null : Number(this.form.salaryMin),
+          salaryMax: this.form.salaryMax === '' ? null : Number(this.form.salaryMax),
+          skillIds: this.form.skillIds,
+          requirements: this.requirementsInput.split('\n').map((line) => line.trim()).filter(Boolean),
+        };
+
+        const data = await client.post('/jobs', payload);
+        this.$router.push({ name: 'CompanyRequestDetails', params: { id: data.jobId } });
+      } catch (err) {
+        this.saveError = true;
+        this.saveMessage = err.message;
+      } finally {
+        this.saving = false;
+      }
+    },
+    async changeStatus() {
+      try {
+        await client.patch(`/jobs/${this.$route.params.id}/status`, { status: this.form.status });
+        this.saveError = false;
+        this.saveMessage = `Estado actualizado a ${statusLabel(this.form.status)}.`;
+      } catch (err) {
+        this.saveError = true;
+        this.saveMessage = err.message;
+      }
+    },
+    async updateStatus(app, status) {
+      if (status === app.status) return;
+      const previous = app.status;
+      app.status = status;
+      try {
+        await client.patch(`/applications/${app.application_id}/status`, { status });
+      } catch (err) {
+        app.status = previous;
+        this.rankError = err.message;
+      }
+    },
+    async rankCandidates() {
+      this.rankLoading = true;
+      this.rankError = '';
+      try {
+        const data = await client.get(`/ai/candidates/${this.$route.params.id}`);
+        this.ranking = data.candidates || [];
+      } catch (err) {
+        this.rankError = err.message;
+      } finally {
+        this.rankLoading = false;
+      }
+    },
   },
 };
 </script>
@@ -340,212 +370,211 @@ export default {
 <style scoped>
 .company-request-details-view {
   max-width: 900px;
-  margin: 2rem auto;
+  margin: 0 auto;
 }
 
 .request-header {
   text-align: center;
   margin-bottom: 2rem;
-  padding-bottom: 1.5rem;
+  padding-bottom: 1.25rem;
   border-bottom: 1px solid var(--color-border);
 }
 
 .request-header h1 {
-  font-size: 2.5rem;
-  margin-bottom: 0.5rem;
+  font-size: 1.9rem;
+  margin-bottom: 0.4rem;
 }
 
-.request-status {
-  font-size: 1.1rem;
-  font-weight: 500;
-}
-
-.status-tag {
-  padding: 0.3rem 0.6rem;
-  border-radius: 5px;
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-
-.status-tag.activa {
-  background-color: rgba(40, 167, 69, 0.2);
-  color: #28a745;
-}
-
-.status-tag.pendiente {
-  background-color: rgba(255, 193, 7, 0.2);
-  color: #ffc107;
-}
-
-.status-tag.cerrada {
-  background-color: rgba(108, 117, 125, 0.2);
-  color: #6c757d;
-}
-
-.request-form {
-  margin-top: 2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.form-group label {
-  display: block;
-  margin-bottom: 0.5rem;
-  font-weight: 500;
-  color: var(--color-text);
-}
-
-.textarea-field {
-  width: 100%;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  font-size: 1rem;
-  background-color: var(--color-card-bg);
-  color: var(--color-text);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  resize: vertical;
-}
-
-.textarea-field:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25);
-}
-
-.form-actions {
-  display: flex;
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 1rem;
-  justify-content: center;
-  margin-top: 2rem;
-}
-
-.back-to-requests {
-  margin-top: 2rem;
-  text-align: center;
-}
-
-.loading-message {
-  text-align: center;
-  font-size: 1.2rem;
-  padding: 2rem;
 }
 
 .skills-selection {
-  margin-top: 0.5rem;
-}
-
-.available-skills {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   padding: 1rem;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  background-color: var(--color-card-bg);
-  min-height: 60px;
+  background-color: var(--color-background);
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .skill-chip {
-  padding: 0.5rem 1rem;
+  padding: 0.4rem 0.85rem;
   border-radius: 20px;
-  background-color: var(--color-background);
-  border: 2px solid var(--color-border);
+  background-color: var(--color-card-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
   cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  transition: all 0.15s ease;
 }
 
 .skill-chip:hover {
   border-color: var(--color-primary);
-  transform: translateY(-2px);
 }
 
 .skill-chip.selected {
   background-color: var(--color-primary);
-  color: white;
   border-color: var(--color-primary);
+  color: #fff;
 }
 
-.input-field {
-  width: 100%;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  font-size: 1rem;
-  background-color: var(--color-card-bg);
-  color: var(--color-text);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+.hint {
+  font-size: 0.78rem;
+  opacity: 0.65;
+  margin-top: 0.4rem;
 }
 
-.input-field:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25);
+.form-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: center;
+  margin-top: 1rem;
 }
 
 .applicants-section {
-  margin-top: 3rem;
-  padding-top: 2rem;
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
   border-top: 2px solid var(--color-border);
 }
 
-.applicants-section h3 {
-  font-size: 1.5rem;
-  margin-bottom: 1.5rem;
-  color: var(--color-text);
+.applicants-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
 }
+
+.ranking-note {
+  font-size: 0.82rem;
+  opacity: 0.7;
+  margin-bottom: 0.75rem;
+}
+
+.ranking-list {
+  margin-bottom: 2rem;
+}
+
+.candidate-card {
+  display: flex;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background-color: var(--color-background);
+  margin-bottom: 0.75rem;
+}
+
+.rank-badge {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background-color: var(--color-primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.candidate-body {
+  flex: 1;
+}
+
+.candidate-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.candidate-top h4 {
+  font-size: 1rem;
+}
+
+.candidate-headline {
+  font-size: 0.82rem;
+  opacity: 0.7;
+}
+
+.score-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background-color: var(--color-border);
+  margin: 0.6rem 0 0.4rem;
+  overflow: hidden;
+}
+
+.score-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.score-fill.high { background-color: #28a745; }
+.score-fill.mid { background-color: #f0ad4e; }
+.score-fill.low { background-color: #dc3545; }
+
+.score-label {
+  position: absolute;
+  right: 0.5rem;
+  top: -1.35rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.candidate-skills {
+  font-size: 0.82rem;
+  opacity: 0.85;
+}
+
+.matched-label { color: #1e7e34; font-weight: 600; }
+.missing-label { color: #a71d2a; font-weight: 600; }
 
 .applicants-list {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.75rem;
 }
 
 .applicant-card {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 1rem;
   padding: 1rem;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background-color: var(--color-card-bg);
-  transition: box-shadow 0.2s;
 }
 
-.applicant-card:hover {
-  box-shadow: 0 2px 8px var(--color-card-shadow);
+.applicant-info h4 {
+  font-size: 1rem;
+  margin-bottom: 0.15rem;
 }
 
-.applicant-info {
-  flex: 1;
-}
-
-.applicant-name {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--color-primary);
-  cursor: pointer;
-  margin-bottom: 0.25rem;
-}
-
-.applicant-name:hover {
-  text-decoration: underline;
-}
-
-.applicant-email {
-  font-size: 0.9rem;
-  color: var(--color-text);
-  opacity: 0.8;
-  margin-bottom: 0.25rem;
-}
-
+.applicant-headline,
+.applicant-email,
 .applicant-date {
+  font-size: 0.82rem;
+  opacity: 0.72;
+}
+
+.applicant-note {
   font-size: 0.85rem;
-  color: var(--color-text);
-  opacity: 0.6;
+  font-style: italic;
+  opacity: 0.85;
+  margin-top: 0.35rem;
 }
 
 .applicant-status {
@@ -553,87 +582,60 @@ export default {
 }
 
 .status-select {
-  width: 100%;
-  padding: 0.5rem;
+  font-size: 0.85rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.back-to-requests {
+  margin-top: 2rem;
+  text-align: center;
+}
+
+.readonly-summary {
+  padding: 1.25rem;
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: 10px;
   background-color: var(--color-background);
-  color: var(--color-text);
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-.status-select:focus {
-  outline: none;
-  border-color: var(--color-primary);
-}
-
-.applicants-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   margin-bottom: 1.5rem;
+  line-height: 1.65;
 }
 
-.loading-spinner-container {
+.summary-meta,
+.summary-salary {
+  font-size: 0.88rem;
+  opacity: 0.8;
+  margin-top: 0.35rem;
+}
+
+.skills-readonly {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  min-height: 150px;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
 }
 
-.spinner {
-  border: 4px solid rgba(0, 0, 0, 0.1);
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border-left-color: var(--color-primary);
-  animation: spin 1s ease infinite;
+.requirements-readonly {
+  margin-top: 1rem;
 }
 
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+.requirements-readonly ul {
+  padding-left: 1.2rem;
+  font-size: 0.9rem;
 }
 
-.ai-results-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.status-control {
+  margin-top: 1.25rem;
+  max-width: 240px;
 }
 
-.ai-candidate-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-  padding: 1rem;
-  background-color: var(--color-background);
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
+.readonly-note {
+  margin-bottom: 1rem;
 }
 
-.rank-badge {
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background-color: var(--color-primary);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: bold;
-}
-
-.ai-candidate-info h4 {
-  margin-top: 0;
-  margin-bottom: 0.5rem;
-}
-
-.ai-candidate-info p {
-  margin: 0;
-  opacity: 0.9;
+.error-box.ok {
+  background-color: rgba(40, 167, 69, 0.12);
+  border-color: rgba(40, 167, 69, 0.4);
+  border-left-color: #28a745;
+  color: #1e7e34;
 }
 </style>

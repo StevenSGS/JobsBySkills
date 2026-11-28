@@ -1,31 +1,42 @@
 <template>
   <div class="company-requests-view container">
-    <BaseCard>
-      <h1>Gestión de Solicitudes de Empleo</h1>
-      <p class="intro-text">Desde aquí puede publicar nuevas solicitudes de empleo y gestionar las existentes.</p>
+    <div class="page-header">
+      <h1>Mis ofertas</h1>
+      <p>Publica nuevas ofertas y revisa los postulantes de cada una.</p>
+    </div>
 
-      <div class="publish-request-section">
-        <BaseButton type="primary" @click="publishNewRequest">Publicar Nueva Solicitud</BaseButton>
-      </div>
+    <div class="toolbar">
+      <BaseButton type="primary" @click="$router.push({ name: 'NewCompanyRequest' })">
+        Publicar nueva oferta
+      </BaseButton>
+    </div>
 
-      <h2 class="section-title">Mis Solicitudes Publicadas</h2>
-      <div v-if="requests.length > 0" class="requests-list">
-        <div v-for="request in requests" :key="request.id" class="request-item">
+    <LoadState :loading="loading" :error="error" loading-text="cargando tus ofertas..." retry @retry="load" />
+
+    <BaseCard v-if="!loading && !error">
+      <div v-if="jobs.length" class="requests-list">
+        <div v-for="job in jobs" :key="job.job_id" class="request-item">
           <div class="request-details">
-            <h3><router-link :to="{ name: 'CompanyRequestDetails', params: { id: request.id } }">{{ request.title }}</router-link></h3>
-            <p class="request-status">Estado: <span :class="['status-tag', (request.status || 'activa').toLowerCase()]">{{ request.status || 'Activa' }}</span></p>
-            <p class="request-date">Publicada el: {{ request.date || 'N/A' }}</p>
+            <h3>
+              <router-link :to="{ name: 'CompanyRequestDetails', params: { id: job.job_id } }">
+                {{ job.title }}
+              </router-link>
+            </h3>
+            <p class="request-meta">
+              <span class="status-tag" :class="job.status">{{ statusLabel(job.status) }}</span>
+              <span v-if="job.location"> · {{ job.location }}</span>
+              <span> · {{ job.applications }} postulante{{ job.applications === 1 ? '' : 's' }}</span>
+            </p>
+            <p class="request-date">Publicada el {{ formatDate(job.posted_at) }}</p>
           </div>
           <div class="request-actions">
-            <router-link :to="{ name: 'CompanyRequestDetails', params: { id: request.id } }">
-              <BaseButton type="secondary">Editar</BaseButton>
+            <router-link :to="{ name: 'CompanyRequestDetails', params: { id: job.job_id } }">
+              <BaseButton type="secondary">Gestionar</BaseButton>
             </router-link>
           </div>
         </div>
       </div>
-      <p v-else class="no-requests-message">
-        Aún no ha publicado ninguna solicitud de empleo.
-      </p>
+      <p v-else class="empty-state">Aún no has publicado ninguna oferta.</p>
     </BaseCard>
   </div>
 </template>
@@ -33,39 +44,41 @@
 <script>
 import BaseCard from '../../components/BaseCard.vue';
 import BaseButton from '../../components/BaseButton.vue';
-import authStore from '../../store/authStore';
+import LoadState from '../../components/LoadState.vue';
+import client from '../../api/client';
+import { statusLabel, formatDate } from '../../utils/format';
 
 export default {
   name: 'CompanyRequestsView',
   components: {
     BaseCard,
     BaseButton,
+    LoadState,
   },
   data() {
     return {
-      requests: [],
+      jobs: [],
+      loading: true,
+      error: '',
     };
   },
-  async mounted() {
-    const companyId = authStore.state.userData?.id;
-    
-    if (!companyId) {
-      this.$router.push('/company/login');
-      return;
-    }
-    
-    try {
-      const res = await fetch(`/api/jobs?companyId=${companyId}`);
-      if (res.ok) {
-        this.requests = await res.json();
-      }
-    } catch (err) {
-      console.error('Error loading requests:', err);
-    }
+  mounted() {
+    this.load();
   },
   methods: {
-    publishNewRequest() {
-      this.$router.push({ name: 'CompanyRequestDetails', params: { id: 'new' } });
+    statusLabel,
+    formatDate,
+    async load() {
+      this.loading = true;
+      this.error = '';
+      try {
+        const data = await client.get('/companies/me/jobs');
+        this.jobs = data.jobs || [];
+      } catch (err) {
+        this.error = err.message;
+      } finally {
+        this.loading = false;
+      }
     },
   },
 };
@@ -74,44 +87,24 @@ export default {
 <style scoped>
 .company-requests-view {
   max-width: 900px;
-  margin: 2rem auto;
+  margin: 0 auto;
 }
 
-.company-requests-view h1 {
-  font-size: 2rem;
-  margin-bottom: 1rem;
-  text-align: center;
-}
-
-.intro-text {
+.toolbar {
   text-align: center;
   margin-bottom: 2rem;
-  color: var(--color-text);
-  opacity: 0.9;
-}
-
-.publish-request-section {
-  text-align: center;
-  margin-bottom: 3rem;
-}
-
-.section-title {
-  font-size: 1.8rem;
-  margin-top: 3rem;
-  margin-bottom: 1.5rem;
-  text-align: center;
-  border-bottom: 1px solid var(--color-border);
-  padding-bottom: 0.5rem;
 }
 
 .requests-list {
-  margin-top: 1.5rem;
+  display: flex;
+  flex-direction: column;
 }
 
 .request-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 1rem;
   padding: 1rem 0;
   border-bottom: 1px solid var(--color-border);
 }
@@ -121,53 +114,17 @@ export default {
 }
 
 .request-details h3 {
-  font-size: 1.2rem;
-  margin-bottom: 0.25rem;
+  font-size: 1.1rem;
+  margin-bottom: 0.3rem;
 }
 
-.request-details h3 a {
-  color: var(--color-primary);
-}
-
-.request-status {
-  font-weight: 500;
-  color: var(--color-text);
-  opacity: 0.9;
+.request-meta {
+  font-size: 0.88rem;
+  opacity: 0.85;
 }
 
 .request-date {
-  font-size: 0.9rem;
-  color: var(--color-text);
-  opacity: 0.7;
-}
-
-.status-tag {
-  padding: 0.3rem 0.6rem;
-  border-radius: 5px;
-  font-size: 0.8rem;
-  font-weight: 500;
-}
-
-.status-tag.activa {
-  background-color: rgba(40, 167, 69, 0.2);
-  color: #28a745;
-}
-
-.status-tag.pendiente {
-  background-color: rgba(255, 193, 7, 0.2);
-  color: #ffc107;
-}
-
-.status-tag.cerrada {
-  background-color: rgba(108, 117, 125, 0.2);
-  color: #6c757d;
-}
-
-.no-requests-message {
-  text-align: center;
-  margin-top: 2rem;
-  font-style: italic;
-  color: var(--color-text);
-  opacity: 0.8;
+  font-size: 0.82rem;
+  opacity: 0.65;
 }
 </style>

@@ -1,117 +1,98 @@
 import { reactive } from 'vue';
 
+const AUTH_STORAGE = 'jbs-auth';
+
 const state = reactive({
-  state: {
-    isAuthenticated: false,
-    userType: null,
-    userData: null
+  token: null,
+  userType: null,
+  userData: null,
+  get isAuthenticated() {
+    return Boolean(this.token);
   },
-  
-  inactivityTimer: null,
-  timeoutMinutes: 30,
+  get isLoggedIn() {
+    return Boolean(this.token);
+  },
 });
 
+function decodeExpiry(token) {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function persist() {
+  localStorage.setItem(AUTH_STORAGE, JSON.stringify({
+    token: state.token,
+    userType: state.userType,
+    userData: state.userData,
+  }));
+}
+
+function apply({ token, userType, userData }) {
+  state.token = token;
+  state.userType = userType;
+  state.userData = userData;
+}
+
 const methods = {
-  login(userData) {
-    state.state.isAuthenticated = true;
-    state.state.userType = userData.userType;
-    state.state.userData = userData;
-    
-    localStorage.setItem('auth', JSON.stringify({
-      isAuthenticated: true,
-      userType: userData.userType,
-      userData: userData
-    }));
-    
-    this.startInactivityTimer();
+  getToken() {
+    return state.token;
+  },
+
+  login({ token, role, user }) {
+    apply({ token, userType: role, userData: user });
+    persist();
   },
 
   logout() {
-    state.state.isAuthenticated = false;
-    state.state.userType = null;
-    state.state.userData = null;
-    
-    localStorage.removeItem('auth');
-    if (state.inactivityTimer) clearTimeout(state.inactivityTimer);
-    
-    window.location.href = '/login'; 
+    this.clearSession();
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login';
+    }
+  },
+
+  clearSession() {
+    apply({ token: null, userType: null, userData: null });
+    localStorage.removeItem(AUTH_STORAGE);
   },
 
   initializeStore() {
-    const savedAuth = localStorage.getItem('auth');
-    if (savedAuth) {
-      try {
-        const { isAuthenticated, userType, userData } = JSON.parse(savedAuth);
-        if (isAuthenticated) {
-          state.state.isAuthenticated = isAuthenticated;
-          state.state.userType = userType || userData?.type || userData?.userType;
-          state.state.userData = userData;
-          
-          if (!state.state.userType) {
-             console.warn('Invalid session found (no userType). Clearing auth.');
-             this.logout();
-             return;
-          }
-
-          if (state.state.userData && !state.state.userData.userType) {
-             state.state.userData.userType = state.state.userType;
-          }
-
-          this.startInactivityTimer();
-        }
-      } catch (e) {
-        console.error('Error parsing auth:', e);
-        localStorage.removeItem('auth');
-        this.logout();
-      }
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(AUTH_STORAGE) || 'null');
+    } catch {
+      saved = null;
     }
-    
-    this.setupActivityListeners();
-  },
 
-  setupActivityListeners() {
-    const resetTimer = () => this.resetInactivityTimer();
-    window.addEventListener('mousemove', resetTimer);
-    window.addEventListener('keydown', resetTimer);
-    window.addEventListener('click', resetTimer);
-    window.addEventListener('scroll', resetTimer);
-  },
-
-  startInactivityTimer() {
-    if (state.inactivityTimer) clearTimeout(state.inactivityTimer);
-    if (!state.state.isAuthenticated) return;
-
-    state.inactivityTimer = setTimeout(() => {
-      this.handleSessionTimeout();
-    }, state.timeoutMinutes * 60 * 1000);
-  },
-
-  resetInactivityTimer() {
-    if (state.state.isAuthenticated) {
-      this.startInactivityTimer();
+    if (!saved || !saved.token) {
+      this.clearSession();
+      return;
     }
-  },
 
-  handleSessionTimeout() {
-    if (state.state.isAuthenticated) {
-      alert('Tu sesión ha expirado por inactividad.');
-      this.logout();
+    const expiry = decodeExpiry(saved.token);
+    if (expiry && expiry <= Date.now()) {
+      this.clearSession();
+      return;
     }
+
+    apply({ token: saved.token, userType: saved.userType, userData: saved.userData });
   },
 
   updateUserSession(updates) {
-    if (!state.state.isAuthenticated) return;
-    
-    const newUserData = { ...state.state.userData, ...updates };
-    state.state.userData = newUserData;
-    
-    const authData = JSON.parse(localStorage.getItem('auth') || '{}');
-    authData.userData = newUserData;
-    localStorage.setItem('auth', JSON.stringify(authData));
-  }
+    if (!state.token) return;
+    state.userData = { ...state.userData, ...updates };
+    persist();
+  },
+
+  isCompany() {
+    return state.userType === 'company';
+  },
 };
 
 export default {
-  state: state.state,
+  state,
   methods,
 };

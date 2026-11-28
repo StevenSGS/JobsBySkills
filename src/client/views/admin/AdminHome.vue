@@ -1,148 +1,144 @@
 <template>
   <div class="admin-home">
-    <h2 class="section-title">Vista General del Sistema</h2>
-      
-      <div class="stats-grid">
-        <BaseCard class="stat-card blue">
-          <div class="stat-icon"><i class="fas fa-users"></i></div>
-          <div class="stat-info">
-            <h3>Usuarios</h3>
-            <p class="stat-number">{{ stats.users }}</p>
-            <p class="stat-trend">Registrados</p>
-          </div>
-        </BaseCard>
-        
-        <BaseCard class="stat-card green">
-          <div class="stat-icon"><i class="fas fa-building"></i></div>
-          <div class="stat-info">
-            <h3>Empresas</h3>
-            <p class="stat-number">{{ stats.companies }}</p>
-            <p class="stat-trend">Registradas</p>
-          </div>
-        </BaseCard>
-        
-        <BaseCard class="stat-card purple">
-          <div class="stat-icon"><i class="fas fa-briefcase"></i></div>
-          <div class="stat-info">
-            <h3>Empleos</h3>
-            <p class="stat-number">{{ stats.jobs }}</p>
-            <p class="stat-trend">Total publicados</p>
-          </div>
-        </BaseCard>
-        
-        <BaseCard class="stat-card orange">
-          <div class="stat-icon"><i class="fas fa-file-alt"></i></div>
-          <div class="stat-info">
-            <h3>Posts (Blog)</h3>
-            <p class="stat-number">{{ stats.posts }}</p>
-            <p class="stat-trend">Publicaciones</p>
-          </div>
-        </BaseCard>
-      </div>
+    <div class="page-header">
+      <h1>Vista general</h1>
+      <p>Datos de la instancia de demostración.</p>
+    </div>
 
-      <div class="recent-activity">
-        <h3>Accesos Rápidos</h3>
-        <div class="quick-links">
-          <router-link to="/admin/users" class="quick-link">
-            <i class="fas fa-users"></i> Gestionar Usuarios y Empresas
-          </router-link>
-          <router-link to="/admin/jobs" class="quick-link">
-            <i class="fas fa-briefcase"></i> Gestionar Empleos
-          </router-link>
-          <router-link to="/admin/content" class="quick-link">
-            <i class="fas fa-file-alt"></i> Gestionar Contenido (Blog)
-          </router-link>
-        </div>
-      </div>
+    <LoadState :loading="loading" :error="error" loading-text="cargando métricas..." retry @retry="load" />
+
+    <div v-if="!loading && !error" class="stats-grid">
+      <BaseCard class="stat-card">
+        <span class="stat-label">Empleos</span>
+        <span class="stat-number">{{ stats.jobs }}</span>
+      </BaseCard>
+      <BaseCard class="stat-card">
+        <span class="stat-label">Empresas</span>
+        <span class="stat-number">{{ stats.companies }}</span>
+      </BaseCard>
+      <BaseCard class="stat-card">
+        <span class="stat-label">Habilidades</span>
+        <span class="stat-number">{{ stats.skills }}</span>
+      </BaseCard>
+      <BaseCard class="stat-card">
+        <span class="stat-label">Postulaciones</span>
+        <span class="stat-number">{{ stats.applications }}</span>
+      </BaseCard>
+    </div>
+
+    <BaseCard v-if="!loading && !error" class="session-card">
+      <h2 class="section-heading">Tu sesión de visitante</h2>
+      <p class="session-line">
+        Postulaciones creadas en esta pestaña: <strong>{{ session.applications_created }}</strong>
+      </p>
+      <p class="session-id">{{ session.session }}</p>
+      <p class="info-box">
+        Cada visitante tiene un identificador opaco en <code>sessionStorage</code>. Las filas creadas quedan ligadas a
+        él y no se mezclan con las de otra persona.
+      </p>
+    </BaseCard>
+
+    <div v-if="!loading && !error" class="quick-links">
+      <router-link :to="{ name: 'AdminUsers' }" class="quick-link">Empresas</router-link>
+      <router-link :to="{ name: 'AdminJobs' }" class="quick-link">Empleos</router-link>
+      <router-link :to="{ name: 'AdminContent' }" class="quick-link">Blog</router-link>
+    </div>
   </div>
 </template>
 
 <script>
 import BaseCard from '../../components/BaseCard.vue';
+import LoadState from '../../components/LoadState.vue';
+import client from '../../api/client';
+
 export default {
   name: 'AdminHome',
-  components: { BaseCard },
+  components: { BaseCard, LoadState },
   data() {
     return {
-      stats: {
-        users: 0,
-        companies: 0,
-        jobs: 0,
-        posts: 0
-      },
-      isLoading: true
+      stats: { jobs: 0, companies: 0, skills: 0, applications: 0 },
+      session: { applications_created: 0, session: '' },
+      loading: true,
+      error: '',
     };
   },
-  async created() {
-    try {
-      const res = await fetch('/api/admin/stats');
-      if (res.ok) {
-        this.stats = await res.json();
+  mounted() {
+    this.load();
+  },
+  methods: {
+    async load() {
+      this.loading = true;
+      this.error = '';
+      try {
+        const [stats, session] = await Promise.all([
+          client.get('/admin/stats', { auth: false }),
+          client.get('/admin/session', { auth: false }),
+        ]);
+        this.stats = stats;
+        this.session = session;
+      } catch (err) {
+        this.error = err.message;
+      } finally {
+        this.loading = false;
       }
-    } catch (error) {
-      console.error('Error fetching admin stats:', error);
-    } finally {
-      this.isLoading = false;
-    }
-  }
+    },
+  },
 };
 </script>
 
 <style scoped>
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 1rem;
   margin-bottom: 2rem;
 }
 
 .stat-card {
   display: flex;
-  align-items: center;
-  gap: 1.5rem;
-  padding: 1.5rem;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
-.stat-icon {
-  width: 50px;
-  height: 50px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  font-size: 1.5rem;
-  color: white;
-}
-
-.stat-card.blue .stat-icon { background: #3498db; }
-.stat-card.green .stat-icon { background: #2ecc71; }
-.stat-card.purple .stat-icon { background: #9b59b6; }
-.stat-card.orange .stat-icon { background: #e67e22; }
-
-.stat-info h3 {
-  font-size: 0.9rem;
-  color: #666;
-  margin-bottom: 0.25rem;
+.stat-label {
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.65;
 }
 
 .stat-number {
-  font-size: 1.8rem;
-  font-weight: bold;
-  color: var(--color-text);
+  font-size: 1.9rem;
+  font-weight: 700;
+}
+
+.session-card {
+  margin-bottom: 1.5rem;
+}
+
+.session-line {
   margin-bottom: 0.25rem;
 }
 
-.stat-trend {
-  font-size: 0.8rem;
-  color: #2ecc71;
+.session-id {
+  font-family: monospace;
+  font-size: 0.78rem;
+  opacity: 0.6;
+  margin-bottom: 1rem;
+  word-break: break-all;
 }
 
-.recent-activity {
-  background-color: var(--color-card-bg);
-  padding: 2rem;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px var(--color-card-shadow);
-  color: var(--color-text);
+.quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.quick-link {
+  padding: 0.6rem 1rem;
   border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  background-color: var(--color-card-bg);
 }
 </style>

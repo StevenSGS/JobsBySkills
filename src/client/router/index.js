@@ -32,40 +32,54 @@ const routes = [
   { path: '/login', name: 'Login', component: Login },
   { path: '/jobs', name: 'Jobs', component: Jobs },
   { path: '/job/:id', name: 'JobDetails', component: JobDetails },
-  { path: '/profile', name: 'Profile', component: Profile },
-  { path: '/my-applications', name: 'MyApplications', component: MyApplications }, 
-  { path: '/profile/edit', name: 'EditProfile', component: EditProfile },
+  { path: '/profile', name: 'Profile', component: Profile, meta: { requiresAuth: true, userType: 'user' } },
+  { path: '/my-applications', name: 'MyApplications', component: MyApplications, meta: { requiresAuth: true, userType: 'user' } },
+  { path: '/profile/edit', name: 'EditProfile', component: EditProfile, meta: { requiresAuth: true, userType: 'user' } },
   { path: '/company/:id', name: 'CompanyProfile', component: CompanyProfile },
   { path: '/about', name: 'AboutUs', component: AboutUs },
   { path: '/companies', name: 'Companies', component: Companies },
   { path: '/blog', name: 'Blog', component: Blog },
-  { path: '/blog/:id', name: 'BlogPost', component: BlogPost },
+  { path: '/blog/:slug', name: 'BlogPost', component: BlogPost },
   { path: '/company/login', name: 'CompanyLogin', component: CompanyLogin },
   { path: '/company/signup', name: 'CompanySignup', component: CompanySignup },
 
   { path: '/clients', name: 'Clients', component: Clients },
-  { path: '/company/requests', name: 'CompanyRequests', component: CompanyRequests },
-  { 
-    path: '/company/edit', 
-    name: 'EditCompany', 
+  {
+    path: '/company/requests',
+    name: 'CompanyRequests',
+    component: CompanyRequests,
+    meta: { requiresAuth: true, userType: 'company' },
+  },
+  {
+    path: '/company/edit',
+    name: 'EditCompany',
     component: () => import('../views/EditCompany.vue'),
-    meta: { requiresAuth: true, userType: 'company' }
+    meta: { requiresAuth: true, userType: 'company' },
   },
   { path: '/company/profile/:id', name: 'CompanyProfileView', component: CompanyProfile },
-  { path: '/company/request/new', name: 'NewCompanyRequest', component: CompanyRequestDetails },
-  { path: '/company/request/:id', name: 'CompanyRequestDetails', component: CompanyRequestDetails },
+  {
+    path: '/company/request/new',
+    name: 'NewCompanyRequest',
+    component: CompanyRequestDetails,
+    meta: { requiresAuth: true, userType: 'company' },
+  },
+  {
+    path: '/company/request/:id',
+    name: 'CompanyRequestDetails',
+    component: CompanyRequestDetails,
+    meta: { requiresAuth: true, userType: 'company' },
+  },
 
-  { 
-    path: '/admin', 
+  {
+    path: '/admin',
     component: AdminDashboard,
     name: 'AdminDashboard',
-    meta: { requiresAdmin: true },
     children: [
       { path: '', name: 'AdminHome', component: AdminHome },
       { path: 'users', name: 'AdminUsers', component: AdminUsers },
       { path: 'jobs', name: 'AdminJobs', component: AdminJobs },
       { path: 'content', name: 'AdminContent', component: AdminContent },
-    ]
+    ],
   },
 ];
 
@@ -74,16 +88,19 @@ const router = createRouter({
   routes,
 });
 
-router.beforeEach((to, from, next) => {
-  if (to.matched.some(record => record.meta.requiresAdmin)) {
-    if (!authStore.state.isAuthenticated || authStore.state.userType !== 'admin') {
-      next('/');
-    } else {
-      next();
+router.beforeEach((to) => {
+  const authenticated = authStore.state.isAuthenticated;
+  const role = authStore.state.userType;
+
+  const guard = to.matched.find((record) => record.meta.requiresAuth);
+  if (guard) {
+    if (!authenticated) {
+      return { name: role === 'company' ? 'CompanyLogin' : 'Login', query: { next: to.fullPath } };
     }
-  } else {
-    next();
+    if (guard.meta.userType && role !== guard.meta.userType) return { name: 'Home' };
   }
+
+  return true;
 });
 
 export default router;

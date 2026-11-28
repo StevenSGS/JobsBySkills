@@ -66,3 +66,124 @@ a:hover {
   padding-left: 1.5rem;
   padding-right: 1.5rem;
 }
+
+.page-header {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.page-header h1,
+.page-title {
+  font-size: 2rem;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+  color: var(--color-text);
+}
+
+.page-header p,
+.page-subtitle {
+  font-size: 1rem;
+  color: var(--color-text);
+  opacity: 0.75;
+}
+
+.section-heading {
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+  color: var(--color-text);
+}
+
+.error-box {
+  background-color: var(--color-error-bg);
+  border: 1px solid var(--color-error-border);
+  border-left: 4px solid #f44;
+  color: var(--color-error-text);
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.25rem;
+  border-radius: 6px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.info-box {
+  background-color: var(--color-card-bg);
+  border: 1px dashed var(--color-border);
+  color: var(--color-text);
+  padding: 0.85rem 1rem;
+  border-radius: 6px;
+  font-size: 0.88rem;
+  opacity: 0.9;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 2rem 1rem;
+  font-style: italic;
+  color: var(--color-text);
+  opacity: 0.7;
+}
+
+.status-tag {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background-color: var(--color-border);
+  color: var(--color-text);
+}
+
+.status-tag.open,
+.status-tag.accepted {
+  background-color: rgba(40, 167, 69, 0.18);
+  color: #1e7e34;
+}
+
+.status-tag.reviewing,
+.status-tag.submitted,
+.status-tag.draft {
+  background-color: rgba(255, 193, 7, 0.22);
+  color: #8a6100;
+}
+
+.status-tag.interview {
+  background-color: rgba(0, 122, 255, 0.16);
+  color: #0056b3;
+}
+
+.status-tag.rejected,
+.status-tag.closed {
+  background-color: rgba(220, 53, 69, 0.16);
+  color: #a71d2a;
+}
+
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.text-field {
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  background-color: var(--color-background);
+  color: var(--color-text);
+}
+
+.text-field:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
+}

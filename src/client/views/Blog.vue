@@ -1,75 +1,85 @@
 <template>
   <div class="blog-view container">
-    <h1>Nuestro Blog</h1>
-    <p class="subtitle">Consejos, tendencias y noticias del mundo profesional y tecnológico.</p>
+    <div class="page-header">
+      <h1>Nuestro blog</h1>
+      <p>Notas sobre contratación por habilidades y análisis de compatibilidad.</p>
+    </div>
 
-    <div class="blog-posts-grid">
-      <BaseCard v-for="post in blogPosts" :key="post.id" class="post-card">
-        <div class="post-content">
-          <router-link :to="{ name: 'BlogPost', params: { id: post.id } }" class="post-title-link">
-            <h2>{{ post.title }}</h2>
-          </router-link>
-          <p class="post-meta">Por {{ post.author }} el {{ post.date }}</p>
-          <p class="post-excerpt">{{ post.excerpt }}</p>
-          <router-link :to="{ name: 'BlogPost', params: { id: post.id } }">
-            <BaseButton type="text">Leer Más &rarr;</BaseButton>
-          </router-link>
-        </div>
+    <LoadState :loading="loading" :error="error" loading-text="cargando artículos..." retry @retry="load" />
+
+    <div v-if="!loading && !error" class="blog-posts-grid">
+      <BaseCard v-for="post in posts" :key="post.post_id" class="post-card">
+        <router-link :to="{ name: 'BlogPost', params: { slug: post.slug } }" class="post-title-link">
+          <h2>{{ post.title }}</h2>
+        </router-link>
+        <p class="post-meta">
+          Por {{ `${post.first_name || ''} ${post.last_name || ''}`.trim() || 'Anónimo' }}
+          · {{ formatDate(post.published_at) }}
+        </p>
+        <p class="post-excerpt">{{ post.excerpt }}</p>
+        <router-link :to="{ name: 'BlogPost', params: { slug: post.slug } }">
+          <BaseButton type="text">Leer más →</BaseButton>
+        </router-link>
       </BaseCard>
     </div>
+    <p v-if="!loading && !error && !posts.length" class="empty-state">
+      Todavía no hay artículos publicados.
+    </p>
   </div>
 </template>
 
 <script>
 import BaseCard from '../components/BaseCard.vue';
 import BaseButton from '../components/BaseButton.vue';
+import LoadState from '../components/LoadState.vue';
+import client from '../api/client';
+import { formatDate } from '../utils/format';
 
 export default {
   name: 'BlogView',
   components: {
     BaseCard,
     BaseButton,
+    LoadState,
   },
   data() {
     return {
-      blogPosts: [],
+      posts: [],
+      loading: true,
+      error: '',
     };
   },
-  async mounted() {
-    try {
-      const res = await fetch('/api/blog');
-      this.blogPosts = await res.json();
-    } catch (err) {
-      console.error('Error loading blog posts:', err);
-    }
+  mounted() {
+    this.load();
+  },
+  methods: {
+    formatDate,
+    async load() {
+      this.loading = true;
+      this.error = '';
+      try {
+        const data = await client.get('/blog', { auth: false });
+        this.posts = data.posts || [];
+      } catch (err) {
+        this.error = err.message;
+      } finally {
+        this.loading = false;
+      }
+    },
   },
 };
 </script>
 
 <style scoped>
 .blog-view {
-  padding-top: 2rem;
-  padding-bottom: 4rem;
-}
-
-.blog-view h1 {
-  font-size: 2.5rem;
-  text-align: center;
-  margin-bottom: 0.5rem;
-}
-
-.blog-view .subtitle {
-  font-size: 1.2rem;
-  text-align: center;
-  margin-bottom: 3rem;
-  color: var(--color-text);
-  opacity: 0.8;
+  padding-top: 1rem;
+  padding-bottom: 3rem;
 }
 
 .blog-posts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.5rem;
 }
 
 .post-card {
@@ -77,21 +87,15 @@ export default {
   flex-direction: column;
 }
 
-.post-content {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
 .post-title-link {
   text-decoration: none;
 }
 
-.post-content h2 {
-  font-size: 1.5rem;
-  margin-bottom: 0.5rem;
+.post-content h2,
+.post-card h2 {
+  font-size: 1.3rem;
+  margin-bottom: 0.4rem;
   color: var(--color-primary);
-  transition: color 0.2s ease;
 }
 
 .post-title-link:hover h2 {
@@ -99,19 +103,14 @@ export default {
 }
 
 .post-meta {
-  font-size: 0.9rem;
-  color: var(--color-text);
+  font-size: 0.85rem;
   opacity: 0.7;
-  margin-bottom: 1rem;
+  margin-bottom: 0.75rem;
 }
 
 .post-excerpt {
   flex-grow: 1;
-  margin-bottom: 1.5rem;
-}
-
-.post-content .base-button {
-  align-self: flex-start;
-  padding-left: 0;
+  margin-bottom: 1rem;
+  line-height: 1.6;
 }
 </style>

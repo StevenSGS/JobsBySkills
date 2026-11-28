@@ -1,17 +1,15 @@
 <template>
-  <div class="company-login-view container">
-    <BaseCard class="login-card">
-      <h2>Iniciar Sesión - Empresa</h2>
-      
-      <div v-if="errorMessage" class="error-box">
-        {{ errorMessage }}
-      </div>
+  <div class="company-auth-view container">
+    <BaseCard class="auth-card">
+      <h2>Acceso de empresa</h2>
 
-      <form @submit.prevent="handleLogin" class="login-form">
+      <div v-if="errorMessage" class="error-box">{{ errorMessage }}</div>
+
+      <form @submit.prevent="handleLogin" class="form-stack">
         <InputField
           id="email"
-          label="Correo Electrónico"
-          type="text"
+          label="Correo de la empresa"
+          type="email"
           v-model="email"
           placeholder="empresa@correo.com"
           required
@@ -24,11 +22,14 @@
           placeholder="********"
           required
         />
-        <BaseButton type="primary">Iniciar Sesión</BaseButton>
+        <BaseButton type="primary" native-type="submit">{{ loading ? 'entrando...' : 'Iniciar sesión' }}</BaseButton>
       </form>
 
-      <p class="signup-link">
-        ¿No tienes cuenta? <router-link to="/company/signup">Regístrate aquí</router-link>
+      <p class="alt-action">
+        ¿No tienes cuenta? <router-link to="/company/signup">Registra tu empresa</router-link>
+      </p>
+      <p class="alt-action small">
+        ¿Buscas empleo? <router-link to="/login">Acceso de candidato</router-link>
       </p>
     </BaseCard>
   </div>
@@ -39,6 +40,7 @@ import InputField from '../../components/InputField.vue';
 import BaseButton from '../../components/BaseButton.vue';
 import BaseCard from '../../components/BaseCard.vue';
 import authStore from '../../store/authStore';
+import client from '../../api/client';
 
 export default {
   name: 'CompanyLoginView',
@@ -52,44 +54,26 @@ export default {
       email: '',
       password: '',
       errorMessage: '',
+      loading: false,
     };
   },
   methods: {
     async handleLogin() {
       this.errorMessage = '';
-      
       if (!this.email || !this.password) {
-        this.errorMessage = 'Por favor completa todos los campos.';
+        this.errorMessage = 'Completa todos los campos.';
         return;
       }
 
+      this.loading = true;
       try {
-        const res = await fetch('/api/companies/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: this.email,
-            password: this.password
-          })
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-          this.errorMessage = data.error || 'Error al iniciar sesión.';
-          return;
-        }
-
-        if (data.userType === 'admin') {
-          authStore.methods.login(data);
-        } else {
-          authStore.methods.login(data);
-        }
-        
+        const data = await client.post('/auth/company/login', { email: this.email, password: this.password }, { auth: false });
+        authStore.methods.login({ token: data.token, role: 'company', user: data.company });
         this.$router.push('/company/requests');
       } catch (err) {
-        this.errorMessage = 'Error de conexión. Intenta nuevamente.';
-        console.error('Login error:', err);
+        this.errorMessage = err.message;
+      } finally {
+        this.loading = false;
       }
     },
   },
@@ -97,52 +81,33 @@ export default {
 </script>
 
 <style scoped>
-.company-login-view {
+.company-auth-view {
   display: flex;
   justify-content: center;
-  align-items: center;
-  min-height: calc(100vh - var(--navbar-height, 4rem));
+  padding: 2rem 0;
 }
 
-.login-card {
+.auth-card {
   max-width: 400px;
   width: 100%;
   padding: 2rem;
 }
 
-.login-card h2 {
-  font-size: 2rem;
+.auth-card h2 {
+  font-size: 1.6rem;
   margin-bottom: 1.5rem;
   text-align: center;
-  color: var(--color-text);
 }
 
-.error-box {
-  background-color: var(--color-error-bg);
-  border: 1px solid var(--color-error-border);
-  border-left: 4px solid #f44;
-  color: var(--color-error-text);
-  padding: 1rem;
-  margin-bottom: 1.5rem;
-  border-radius: 4px;
-  font-size: 0.95rem;
-  line-height: 1.5;
-}
-
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.signup-link {
+.alt-action {
   text-align: center;
-  margin-top: 1.5rem;
-  color: var(--color-text);
+  margin-top: 1.25rem;
+  font-size: 0.92rem;
 }
 
-.signup-link a {
-  color: var(--color-primary);
-  font-weight: 500;
+.alt-action.small {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  opacity: 0.8;
 }
 </style>

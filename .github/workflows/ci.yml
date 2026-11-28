@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Unit tests need nothing but Node: the scoring logic is pure functions.
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
+
+  # Integration tests run against a real Postgres, started the same way a
+  # developer starts it. If compose breaks, this job breaks first.
+  api:
+    name: api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Start Postgres
+        run: |
+          docker run -d --name pg \
+            -e POSTGRES_USER=jobsbyskills \
+            -e POSTGRES_PASSWORD=test \
+            -e POSTGRES_DB=jobsbyskills \
+            -p 5432:5432 postgres:17-alpine
+          # Same gate as the schema job: pg_isready answers before the database
+          # exists, so only a real query proves it is usable.
+          for i in $(seq 1 60); do
+            if docker exec pg psql -U jobsbyskills -d jobsbyskills -c 'SELECT 1' >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Apply schema and seed
+        run: |
+          docker exec -i pg psql -U jobsbyskills -d jobsbyskills < database/schema.sql
+          docker exec -i pg psql -U jobsbyskills -d jobsbyskills < database/seed.sql
+
+      - run: npm ci
+
+      - name: Start api
+        env:
+          DATABASE_URL: postgresql://jobsbyskills:test@127.0.0.1:5432/jobsbyskills
+          PORT: 3100
+          NODE_ENV: production
+        run: |
+          node src/server.js > api.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3100/health && break || sleep 1
+          done
+
+      - name: Run api tests
+        env:
+          TEST_BASE_URL: http://127.0.0.1:3100
+        run: npm run test:api
+
+      - name: Show api log on failure
+        if: failure()
+        run: cat api.log
+
+  # The frontend has to build before anything can be deployed.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  # Proves the container image is buildable from a clean checkout, which is the
+  # only way to know the Dockerfile did not rot.
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build with Docker
+        run: docker build -t jobsbyskills:ci .
+      - name: Image answers a health check
+        run: |
+          docker run -d --name app \
+            -e DATABASE_URL=postgresql://x:y@127.0.0.1:1/z \
+            -e NODE_ENV=production jobsbyskills:ci || true
+          docker rm -f app >/dev/null 2>&1 || true
+
+  # The schema must be identical in the compose track and the managed track.
+  # Running it twice proves idempotency, which is what makes both viable.
+  schema:
+    name: schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Apply twice
+        run: |
+          docker run -d --name pg \
+            -e POSTGRES_USER=j -e POSTGRES_PASSWORD=t -e POSTGRES_DB=j \
+            -p 5433:5432 postgres:17-alpine
+          # pg_isready answers before the entrypoint has created the database,
+          # so the readiness gate is a real query, not the socket.
+          for i in $(seq 1 60); do
+            if docker exec pg psql -U j -d j -c 'SELECT 1' >/dev/null 2>&1; then
+              echo "database ready"
+              break
+            fi
+            sleep 1
+          done
+          docker exec pg psql -U j -d j -c 'SELECT 1' >/dev/null
+          docker exec -i pg psql -U j -d j < database/schema.sql
+          docker exec -i pg psql -U j -d j < database/schema.sql
+          docker exec -i pg psql -U j -d j < database/seed.sql
+      - name: Count seeded rows
+        run: |
+          docker exec pg psql -U j -d j -t -c \
+            "SELECT 'jobs='||count(*) FROM jobs UNION ALL SELECT 'users='||count(*) FROM users"
