@@ -45,12 +45,15 @@ jobs:
       # dashboard creates Workers now, and "pages deploy" fails with
       # project-not-found against an account that has neither.
       # wrangler.jsonc holds the asset directory and the SPA fallback.
+      # Pin wrangler: the action installs its own version, and anything older
+      # than 4.x rejects an assets-only Worker with "Missing entry-point".
       - name: Publish
         if: vars.CLOUDFLARE_PROJECT != ''
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.42.0"
           command: deploy
 
       - name: Skipped
