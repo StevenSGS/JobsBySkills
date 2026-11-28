@@ -157,16 +157,37 @@ The unit tests cover scoring, which is what decides about a person. The API
 tests start the server against the seeded database and check authentication,
 session isolation, applications, AI and errors.
 
+## Demo
+
+**https://jobsbyskills.stevensgs.workers.dev**
+
+Nothing to install. The first visit can take up to a minute because the backend
+instance starts on incoming traffic. The test accounts are listed above.
+
 ## Deployment
 
-The deployment exists so the prototype can be tried without installing anything,
-and it is deliberately thin: static frontend on Cloudflare Pages, API on Render,
-Postgres on Neon. `.github/workflows/deploy.yml` runs from `main`, and each
-target is enabled by a repository variable. Without those variables the workflow
-builds and publishes nothing.
+The main path of this project is local: containers. Deployment exists so the
+demo can be opened from a link, and it uses the free tier of three services.
 
-The main path of the project is local. Deployment is a convenience, not a
-requirement to understand it.
+| Piece | Service | Free tier |
+|---|---|---|
+| Frontend (static) | Cloudflare Workers | Unlimited |
+| API (Node) | Render | 750 h/month, sleeps after 15 min |
+| Database | Neon | 1 GB, scales to zero after 5 min |
+
+Every push to `main` runs two workflows:
+
+- **CI**: unit tests, API tests against a real Postgres, frontend build, image
+  build and a check that the schema applies twice without error.
+- **Deploy**: publishes the frontend, triggers the backend deployment and checks
+  the API answers before the deploy is considered good.
+
+A push that breaks the tests never publishes anything.
+
+The deployed environment values live in repository variables and secrets, not in
+the code: the connection string, the session signing secret and the origin
+allowed by CORS. The same `schema.sql` feeds the containers and the managed
+database, so the two paths cannot drift.
 
 ## Compatibility
 

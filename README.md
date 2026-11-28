@@ -140,11 +140,30 @@ npm run test:api     # 23 pruebas contra un Postgres real
 
 Las unitarias cubren la puntuación, que es lo que decide sobre una persona. Las de API arrancan el servidor contra la base sembrada y comprueban autenticación, aislamiento de sesión, aplicaciones, IA y errores.
 
+## Demo
+
+**https://jobsbyskills.stevensgs.workers.dev**
+
+No hace falta instalar nada. La primera visita puede tardar hasta un minuto porque la instancia del backend arranca al recibir tráfico. Las cuentas de prueba están más arriba.
+
 ## Despliegue
 
-El despliegue existe para que el prototipo se pueda probar sin instalar nada, y es deliberadamente delgado: frontend estático en Cloudflare Pages, API en Render, Postgres en Neon. El workflow `.github/workflows/deploy.yml` lo dispara desde `main`, y cada destino se activa con una variable del repositorio. Sin esas variables, el workflow construye y no publica nada.
+El camino principal del proyecto es local: los contenedores. El despliegue existe para que la demo se pueda abrir desde un enlace, y usa el nivel gratuito de tres servicios.
 
-El camino principal del proyecto es el local. El despliegue es una comodidad, no un requisito para entenderlo.
+| Pieza | Servicio | Nivel gratuito |
+|---|---|---|
+| Frontend (estático) | Cloudflare Workers | Ilimitado |
+| API (Node) | Render | 750 h/mes, duerme tras 15 min |
+| Base de datos | Neon | 1 GB, escala a cero a los 5 min |
+
+Cada `push` a `main` ejecuta dos workflows:
+
+- **CI**: pruebas unitarias, pruebas de API contra un Postgres real, build del frontend, build de la imagen y verificación de que el esquema se aplica dos veces sin error.
+- **Deploy**: publica el frontend, dispara el despliegue del backend y comprueba que la API responde antes de dar el despliegue por bueno.
+
+Un push que rompa las pruebas no llega a publicar nada.
+
+Los valores del entorno desplegado viven en las variables y secretos del repositorio, no en el código: la cadena de conexión, el secreto de firma de sesiones y el origen permitido por CORS. El mismo `schema.sql` alimenta los contenedores y la base gestionada, así que ambos caminos no pueden divergir.
 
 ## Compatibilidad
 
