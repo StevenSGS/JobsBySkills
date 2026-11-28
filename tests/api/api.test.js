@@ -525,3 +525,32 @@ describe("public data does not leak other visitors", () => {
     expect(publicView.data.user.email).toBeUndefined();
   });
 });
+
+describe("cross-origin access", () => {
+  it("answers a preflight from an allowed origin", async () => {
+    const response = await fetch(`${BASE}/api/jobs`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "http://localhost:5199",
+        "access-control-request-method": "GET",
+      },
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5199");
+    expect(response.headers.get("access-control-allow-headers")).toMatch(/x-demo-session/);
+  });
+
+  it("exposes the session header so the client can keep it", async () => {
+    const response = await fetch(`${BASE}/api/jobs`, {
+      headers: { origin: "http://localhost:5199" },
+    });
+    expect(response.headers.get("access-control-expose-headers")).toMatch(/x-demo-session/);
+  });
+
+  it("does not grant access to an unknown origin", async () => {
+    const response = await fetch(`${BASE}/api/jobs`, {
+      headers: { origin: "https://evil.example.com" },
+    });
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});

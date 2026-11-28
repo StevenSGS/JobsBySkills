@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { configureRoutes } from "./api/routes.js";
 import { rateLimit } from "./api/middleware/rate-limit.js";
+import { cors } from "./api/middleware/cors.js";
 import { requestContext } from "./api/middleware/request-context.js";
 import { log } from "./api/lib/log.js";
 import { errorHandler, notFoundHandler } from "./api/middleware/errors.js";
@@ -42,6 +43,9 @@ app.use((_req, res, next) => {
   res.set("Cross-Origin-Resource-Policy", "same-site");
   next();
 });
+// CORS first: a preflight must be answered before any other middleware has a
+// chance to reject or log it.
+app.use(cors());
 app.use(express.json({ limit: "256kb" }));
 app.use(requestContext);
 app.use(rateLimit());
