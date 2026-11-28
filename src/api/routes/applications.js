@@ -32,11 +32,20 @@ export function applicationRoutes(pool) {
       throw bad("already_applied", "already applied to this job");
     }
 
-    const application = await repo.createApplication({
-      userId: req.auth.id, jobId,
-      coverNote: optionalString(req.body.coverNote, "coverNote", { max: 2000 }),
-      sessionId: req.sessionId,
-    });
+    let application;
+    try {
+      application = await repo.createApplication({
+        userId: req.auth.id, jobId,
+        coverNote: optionalString(req.body.coverNote, "coverNote", { max: 2000 }),
+        sessionId: req.sessionId,
+      });
+    } catch (error) {
+      // Two requests can pass the check above at the same instant and only one
+      // reaches the index. Both tabs should read the same answer, not one
+      // "already applied" and one generic conflict.
+      if (error.code === "23505") throw bad("already_applied", "already applied to this job");
+      throw error;
+    }
     res.status(201).json({ application });
   }));
 

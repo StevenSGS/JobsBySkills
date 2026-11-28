@@ -27,6 +27,21 @@ if ! engine_detect; then
   exit 1
 fi
 
+# Token signing key. Compose reads .env for interpolation, and .env is ignored by
+# git, so a per-install secret can live there without ever being committed. A
+# fresh random value per install is what stops anyone from signing a token for
+# an account that is not theirs; regenerating it on every boot would sign
+# everyone out on each restart instead.
+if [ -z "${AUTH_SECRET:-}" ] && ! grep -q '^AUTH_SECRET=..*' .env 2>/dev/null; then
+  if command -v openssl >/dev/null 2>&1; then
+    generated=$(openssl rand -hex 32)
+  else
+    generated=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  fi
+  printf 'AUTH_SECRET=%s\n' "$generated" >> .env
+  printf 'Generated AUTH_SECRET in .env\n'
+fi
+
 API_PORT=${API_PORT:-3000}
 DB_PORT=${DB_PORT:-5432}
 

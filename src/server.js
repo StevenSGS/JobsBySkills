@@ -28,6 +28,10 @@ const pool = new Pool({
 });
 
 app.disable("x-powered-by");
+// The deployed API sits behind a single reverse proxy, so one hop is trusted for
+// the URL scheme. It does not make req.ip trustworthy: the limiter reads the
+// socket address unless TRUST_FORWARDED_FOR says the proxy is ours and it
+// overwrites the header.
 app.set("trust proxy", 1);
 // Security headers for a JSON API: no sniffing, no framing, no referrer leak.
 // The frontend is served elsewhere, so this only governs API responses.
@@ -106,7 +110,19 @@ async function prepareData() {
   }
 
   if (mode !== "seed") {
-    log.info("starting empty, schema only");
+    // An existing volume keeps whatever a previous run left behind, so asking
+    // for an empty database used to keep the seed and the launcher still said
+    // "base vacía". Clearing the content tables is what the flag promises.
+    try {
+      await pool.query(
+        `TRUNCATE applications, job_skills, job_requirements, blog_posts,
+                  user_skills, jobs, company_values, companies, users, skills,
+                  demo_reviews
+           RESTART IDENTITY CASCADE`);
+      log.info("starting empty, schema only");
+    } catch (error) {
+      log.warn("could not clear existing rows", { message: error.message });
+    }
     return;
   }
 

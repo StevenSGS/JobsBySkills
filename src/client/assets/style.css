@@ -187,3 +187,42 @@ a:hover {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
 }
+/* Honours the system setting for people who get motion sick or simply prefer
+   less of it: the transitions in this file are decorative, so they can go. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* The app is a grid of cards and tables; on paper the nav and the buttons are
+   noise. Keep the content readable instead of printing the whole chrome. */
+@media print {
+  .navbar,
+  .cold-start,
+  .button,
+  .job-actions,
+  .form-actions,
+  .back-to-blog,
+  .back-to-requests {
+    display: none !important;
+  }
+
+  .main-content,
+  .card {
+    padding: 0;
+    box-shadow: none;
+    border: none;
+  }
+
+  a[href]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.8em;
+    color: #555;
+  }
+}

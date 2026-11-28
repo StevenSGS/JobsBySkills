@@ -26,6 +26,7 @@
           id="email"
           label="Correo electrónico"
           type="email"
+          autocomplete="email"
           v-model="email"
           placeholder="tu@ejemplo.com"
           required
@@ -34,6 +35,7 @@
           id="password"
           label="Contraseña (mínimo 8 caracteres)"
           type="password"
+          autocomplete="new-password"
           v-model="password"
           placeholder="********"
           required
@@ -42,6 +44,7 @@
           id="confirmPassword"
           label="Confirmar contraseña"
           type="password"
+          autocomplete="new-password"
           v-model="confirmPassword"
           placeholder="********"
           required

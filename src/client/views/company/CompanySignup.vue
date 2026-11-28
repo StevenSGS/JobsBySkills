@@ -18,6 +18,7 @@
           id="email"
           label="Correo de contacto"
           type="email"
+          autocomplete="email"
           v-model="email"
           placeholder="contacto@tuempresa.com"
           required
@@ -30,6 +31,7 @@
           id="password"
           label="Contraseña (mínimo 8 caracteres)"
           type="password"
+          autocomplete="new-password"
           v-model="password"
           placeholder="********"
           required

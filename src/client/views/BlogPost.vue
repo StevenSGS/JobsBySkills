@@ -10,7 +10,7 @@
           · {{ formatDate(post.published_at) }}
         </p>
       </div>
-      <div class="post-body">{{ post.content || post.excerpt }}</div>
+      <div class="post-body">{{ post.content || post.excerpt || 'Este artículo todavía no tiene contenido.' }}</div>
       <div class="back-to-blog">
         <router-link to="/blog">
           <BaseButton type="text">&larr; Volver al blog</BaseButton>

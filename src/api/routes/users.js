@@ -7,10 +7,16 @@ export function userRoutes(pool) {
   const router = express.Router();
   const repo = createRepository(pool);
 
+  // Public profile. The email is deliberately left out: this endpoint takes an
+  // arbitrary id with no token, so returning the address would let anyone walk
+  // the id space and harvest every contact in the demo. A company that needs an
+  // applicant's email already gets it from /applications/company, which is
+  // scoped to its own offers.
   router.get("/:id", wrap(async (req, res) => {
     const user = await repo.findUserById(requireId(req.params.id));
     if (!user) throw notFound("user not found");
-    res.json({ user, skills: await repo.userSkills(user.user_id) });
+    const { email: _email, ...profile } = user;
+    res.json({ user: profile, skills: await repo.userSkills(user.user_id) });
   }));
 
   router.get("/me/profile", requireAuth("user"), wrap(async (req, res) => {
@@ -47,10 +53,19 @@ export function userRoutes(pool) {
 
   router.put("/me/skills", requireAuth("user"), wrap(async (req, res) => {
     const entries = Array.isArray(req.body.skills) ? req.body.skills : [];
-    await repo.setUserSkills(req.auth.id, entries.map((entry) => ({
-      skillId: requireId(entry.skillId, "skillId"),
-      level: optionalInt(entry.level ?? 1, "level", { min: 1, max: 5 }) ?? 1,
-    })).slice(0, 30));
+    // A null entry would throw on property access and surface as a 500 for what
+    // is really a malformed body, so it is rejected with the same 400 as any
+    // other unusable id.
+    const cleaned = entries.map((entry) => {
+      if (!entry || typeof entry !== "object") {
+        throw bad("invalid_field", "each skill must be an object with skillId and level");
+      }
+      return {
+        skillId: requireId(entry.skillId, "skillId"),
+        level: optionalInt(entry.level ?? 1, "level", { min: 1, max: 5 }) ?? 1,
+      };
+    }).slice(0, 30);
+    await repo.setUserSkills(req.auth.id, cleaned);
     res.json({ skills: await repo.userSkills(req.auth.id) });
   }));
 

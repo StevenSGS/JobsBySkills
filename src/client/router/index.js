@@ -92,6 +92,46 @@ const router = createRouter({
   routes,
 });
 
+// Every route used to keep the same <title>, so a browser with several tabs open
+// showed one identical label and a shared link previewed without context.
+// Titles are set from the route name, with the two id-based routes overriding
+// them once the record is loaded.
+const TITLES = {
+  Home: 'Inicio',
+  Signup: 'Crear cuenta',
+  Login: 'Iniciar sesión',
+  Jobs: 'Empleos',
+  JobDetails: 'Oferta',
+  Profile: 'Mi perfil',
+  MyApplications: 'Mis postulaciones',
+  EditProfile: 'Editar perfil',
+  CompanyProfile: 'Empresa',
+  CompanyProfileView: 'Empresa',
+  AboutUs: 'Acerca de',
+  Companies: 'Empresas',
+  Blog: 'Blog',
+  BlogPost: 'Artículo',
+  CompanyLogin: 'Acceso de empresa',
+  CompanySignup: 'Registrar empresa',
+  Clients: 'Para clientes',
+  CompanyRequests: 'Mis ofertas',
+  CompanyRequestDetails: 'Oferta',
+  NewCompanyRequest: 'Nueva oferta',
+  EditCompany: 'Editar empresa',
+  AdminHome: 'Panel',
+  AdminUsers: 'Empresas',
+  AdminJobs: 'Empleos',
+  AdminContent: 'Blog y reseñas',
+  NotFound: 'Página no encontrada',
+};
+
+const BASE_TITLE = 'JobsBySkills';
+
+router.afterEach((to) => {
+  const label = TITLES[to.name];
+  document.title = label ? `${label} — ${BASE_TITLE}` : BASE_TITLE;
+});
+
 router.beforeEach((to) => {
   const authenticated = authStore.state.isAuthenticated;
   const role = authStore.state.userType;

@@ -37,7 +37,7 @@ export function aiRoutes(pool) {
 
     if (readKey(req)) {
       try {
-        narrative = await complete(req, {
+        const generated = await complete(req, {
           system:
             "You explain a job match to a candidate in at most three sentences. " +
             "Use only the data given. Do not invent skills, do not promise outcomes, " +
@@ -48,9 +48,20 @@ export function aiRoutes(pool) {
             `Matched skills: ${match.matched.map((m) => `${m.name} at level ${m.level}/5`).join(", ") || "none"}\n` +
             `Missing skills: ${match.missing.join(", ") || "none"}\n` +
             `Other skills the candidate has: ${match.extra.slice(0, 8).join(", ") || "none"}`,
-          maxTokens: 220,
+          // Three sentences need headroom; 220 was clipping answers mid-sentence
+          // for models that pad before getting to the point.
+          maxTokens: 320,
         });
-        source = "model";
+        // An empty answer, or one cut off mid-sentence by the token limit,
+        // would leave the panel showing broken prose while still claiming the
+        // model wrote it. The deterministic text says the same thing from the
+        // same data, so it is the honest fallback.
+        const cleaned = (generated ?? "").trim();
+        const looksComplete = cleaned.length >= 40 && /[.!?…]$/.test(cleaned);
+        if (looksComplete) {
+          narrative = cleaned;
+          source = "model";
+        }
       } catch (error) {
         // A rejected configuration (bad base URL, unusable provider) is the
         // visitor's to fix, so say so. Only an outage degrades to the local text.
@@ -90,7 +101,8 @@ export function aiRoutes(pool) {
         system:
           "You are a career coach. Produce a short, concrete plan: three numbered actions " +
           "the candidate can take this month to become a better fit. No filler, no praise, " +
-          "no mention of being an AI. Base every action on the missing skills listed.",
+          "no mention of being an AI. Base every action on the missing skills listed. " +
+          "Write in the same language as the job title.",
         prompt:
           `Job: ${job.title}\nDescription: ${(job.description ?? "").slice(0, 600)}\n` +
           `Missing skills: ${tips.map((t) => t.skill).join(", ") || "none"}\n` +

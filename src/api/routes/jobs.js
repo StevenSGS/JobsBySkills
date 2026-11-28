@@ -1,6 +1,6 @@
 import express from "express";
 import { createRepository } from "../lib/repository.js";
-import { wrap, requireId, requireString, optionalInt, notFound, oneOf, bad } from "../lib/validate.js";
+import { wrap, requireId, requireString, optionalInt, optionalString, notFound, oneOf, bad } from "../lib/validate.js";
 import { requireAuth } from "../lib/token.js";
 
 export function jobRoutes(pool) {
@@ -53,14 +53,18 @@ export function jobRoutes(pool) {
     if (salaryMin !== null && salaryMax !== null && salaryMax < salaryMin) {
       throw bad("invalid_field", "salaryMax must be greater than or equal to salaryMin");
     }
+    // These were passed straight to the driver, so an object arrived as the
+    // literal text "[object Object]" or its JSON body and was stored as prose.
+    // A description is text or nothing.
     const jobId = await repo.createJob(req.auth.id, {
       title,
-      description: req.body.description ?? null,
-      location: req.body.location ?? null,
+      description: optionalString(req.body.description, "description", { max: 5000 }),
+      location: optionalString(req.body.location, "location", { max: 200 }),
       modality: req.body.modality ? oneOf(req.body.modality, ["remote", "hybrid", "onsite"], "modality") : null,
       seniority: req.body.seniority ? oneOf(req.body.seniority, ["junior", "mid", "senior"], "seniority") : null,
       salaryMin,
       salaryMax,
+      currency: optionalString(req.body.currency, "currency", { max: 8 }),
       skillIds: Array.isArray(req.body.skillIds) ? req.body.skillIds.map((s) => requireId(s, "skillIds")).slice(0, 20) : [],
       requirements,
     });

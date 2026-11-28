@@ -102,4 +102,12 @@ export START_FOREGROUND="$foreground"
 
 # Hand over to the dev script, which owns the actual compose work. Keeping the
 # launcher thin is what stops the three platform files from drifting apart.
-exec "$SCRIPT_DIR/scripts/dev.sh" --mode "$mode" ${foreground:+--foreground}
+#
+# The flag is appended with an explicit test: "$foreground" is the string "0"
+# when the user did not ask for it, and "0" is not empty, so the ${var:+...}
+# form used to add --foreground every single time and left the launcher blocked
+# on the log tail after a plain start.
+if [ "$foreground" -eq 1 ]; then
+  exec "$SCRIPT_DIR/scripts/dev.sh" --mode "$mode" --foreground
+fi
+exec "$SCRIPT_DIR/scripts/dev.sh" --mode "$mode"

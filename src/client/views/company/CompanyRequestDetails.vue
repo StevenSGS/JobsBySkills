@@ -128,10 +128,14 @@
                 </div>
                 <span class="status-tag" :class="candidate.status">{{ statusLabel(candidate.status) }}</span>
               </div>
-              <div class="score-bar">
+              <div v-if="candidate.score !== null" class="score-bar">
                 <div class="score-fill" :class="scoreBucket(candidate.score)" :style="{ width: `${candidate.score}%` }"></div>
                 <span class="score-label">{{ candidate.score }}/100</span>
               </div>
+              <!-- A null score means the offer lists no skills, so there is nothing
+                   to compare. Showing "null/100" with an empty bar would read as a
+                   failed candidate instead of a missing requirement. -->
+              <p v-else class="score-unavailable">La oferta no declara habilidades, así que no hay puntuación que comparar.</p>
               <p class="candidate-skills">
                 <span class="matched-label">Coinciden:</span>
                 {{ candidate.matched.length ? candidate.matched.join(', ') : 'ninguna' }}
@@ -533,6 +537,13 @@ export default {
   font-size: 0.75rem;
   font-weight: 600;
   opacity: 0.8;
+}
+
+.score-unavailable {
+  font-size: 0.82rem;
+  font-style: italic;
+  opacity: 0.75;
+  margin: 0.4rem 0;
 }
 
 .candidate-skills {

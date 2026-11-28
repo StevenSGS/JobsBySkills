@@ -29,14 +29,19 @@ export function adminRoutes(pool) {
   // fields and the admin table renders different columns for each. It also lets
   // the page say "candidates" and "employers" instead of merging both into a
   // misleading single list.
-  router.get("/users", wrap(async (_req, res) => {
+  //
+  // Scoped to the caller's session: this endpoint used to return every visitor's
+  // email to anyone who asked, which contradicts the isolation the rest of the
+  // demo promises. Seed rows carry no session, so they are listed too.
+  router.get("/users", wrap(async (req, res) => {
     const { rows } = await repo.raw(
       `SELECT u.user_id, u.first_name, u.last_name, u.email, u.headline,
               u.created_at, count(a.application_id)::int AS applications
          FROM users u
     LEFT JOIN applications a ON a.user_id = u.user_id
+        WHERE u.session_id IS NULL OR u.session_id = $1::uuid
       GROUP BY u.user_id
-      ORDER BY u.created_at DESC LIMIT 100`);
+      ORDER BY u.created_at DESC LIMIT 100`, [req.sessionId]);
     res.json({ users: rows });
   }));
 
@@ -51,11 +56,13 @@ export function adminRoutes(pool) {
     res.json({ companies: rows });
   }));
 
-  router.get("/reviews", wrap(async (_req, res) => {
+  router.get("/reviews", wrap(async (req, res) => {
     const { rows } = await repo.raw(
       `SELECT review_id, reviewer_name, reviewer_role, company_name, rating,
               comment, created_at
-         FROM demo_reviews ORDER BY created_at DESC LIMIT 50`);
+         FROM demo_reviews
+        WHERE session_id IS NULL OR session_id = $1::uuid
+        ORDER BY created_at DESC LIMIT 50`, [req.sessionId]);
     res.json({ reviews: rows });
   }));
 
@@ -64,14 +71,15 @@ export function adminRoutes(pool) {
     if (comment.length < 4) throw bad("invalid_field", "a review needs a comment of at least 4 characters");
     const rating = optionalInt(req.body.rating ?? 5, "rating", { min: 1, max: 5 }) ?? 5;
     const { rows } = await repo.raw(
-      `INSERT INTO demo_reviews (reviewer_name, reviewer_role, company_name, rating, comment)
-            VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO demo_reviews (reviewer_name, reviewer_role, company_name, rating, comment, session_id)
+            VALUES ($1, $2, $3, $4, $5, $6::uuid)
          RETURNING review_id, created_at`,
       [String(req.body.reviewerName ?? "Anonymous").slice(0, 80),
        String(req.body.reviewerRole ?? "Visitor").slice(0, 80),
        String(req.body.companyName ?? "Demo").slice(0, 120),
        rating,
-       comment]);
+       comment,
+       req.sessionId]);
     res.status(201).json({ review: rows[0] });
   }));
 

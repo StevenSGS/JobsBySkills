@@ -10,6 +10,20 @@ import { createRepository } from "../lib/repository.js";
 import { wrap, requireEmail, requirePassword, requireString, bad, conflict, HttpError } from "../lib/validate.js";
 import { makeToken, requireAuth } from "../lib/token.js";
 
+// A bcrypt comparison against a value nobody's password matches. When the email
+// does not exist there is no hash to test, so without this the endpoint answers
+// in about a millisecond instead of the ~200 a real comparison costs, and the
+// response time alone tells an attacker which addresses are registered.
+const DUMMY_HASH = "$2b$12$zKsn8ZSphWaST5SH9DWcn.L25/sYXrvu1OAEvaFLLWOKco5z6u6d.";
+
+// Always does the same amount of work. Returns null when the account should not
+// be let in, which covers "no such email" and "wrong password" with one path.
+async function verifyPassword(account, password) {
+  const hash = account?.password ?? DUMMY_HASH;
+  const matches = await bcrypt.compare(password, hash);
+  return account && matches ? account : null;
+}
+
 export function authRoutes(pool) {
   const router = express.Router();
   const repo = createRepository(pool);
@@ -41,7 +55,7 @@ export function authRoutes(pool) {
     const password = requireString(req.body.password, "password", { max: 200 });
 
     const user = await repo.findUserByEmail(email);
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (!(await verifyPassword(user, password))) {
       throw new HttpError(401, "invalid_credentials", "wrong email or password");
     }
 
@@ -83,7 +97,7 @@ export function authRoutes(pool) {
     const password = requireString(req.body.password, "password", { max: 200 });
 
     const company = await repo.findCompanyByEmail(email);
-    if (!company || !(await bcrypt.compare(password, company.password))) {
+    if (!(await verifyPassword(company, password))) {
       throw new HttpError(401, "invalid_credentials", "wrong email or password");
     }
 

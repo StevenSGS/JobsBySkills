@@ -141,3 +141,31 @@ describe("a job with no skills", () => {
     expect(text).not.toMatch(/Weak fit/);
   });
 });
+
+describe("ranking with degenerate candidate lists", () => {
+  it("returns an empty ranking when nobody applied", () => {
+    expect(rankCandidates([skill("Go", 3)], [])).toEqual([]);
+  });
+
+  it("scores a candidate with no skills as 0 and lists every requirement as missing", () => {
+    const ranked = rankCandidates([skill("Go", 3), skill("SQL", 1)], [{ name: "Empty", skills: [] }]);
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].match.score).toBe(0);
+    expect(ranked[0].match.missing).toEqual(["Go", "SQL"]);
+  });
+
+  it("gives a null score instead of 0 when the job lists no skills", () => {
+    const ranked = rankCandidates([], [{ name: "Anyone", skills: [{ name: "Go", level: 5 }] }]);
+    expect(ranked[0].match.score).toBeNull();
+  });
+
+  it("orders candidates by fit, strongest first", () => {
+    const job = [skill("Go", 3)];
+    const ranked = rankCandidates(job, [
+      { name: "None", skills: [] },
+      { name: "Master", skills: [{ name: "Go", level: 5 }] },
+      { name: "Half", skills: [{ name: "Go", level: 1 }] },
+    ]);
+    expect(ranked.map((c) => c.name)).toEqual(["Master", "Half", "None"]);
+  });
+});

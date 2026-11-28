@@ -81,6 +81,30 @@ describe("auth", () => {
     expect(status).toBe(401);
   });
 
+  it("refuses a token signed with the old hard-coded secret", async () => {
+    // The secret used to be a constant in src/api/lib/token.js, so anyone could
+    // forge an admin-shaped token. It must not verify any more.
+    const { createHmac } = await import("node:crypto");
+    const body = Buffer.from(JSON.stringify({
+      role: "company", id: 1, email: "forged@example.com", name: "Forged",
+      exp: Math.floor(Date.now() / 1000) + 9999,
+    })).toString("base64url");
+    const mac = createHmac("sha256", "demo-only-secret-change-me").update(body).digest("base64url");
+    const { status } = await call("/companies/me/jobs", { token: `${body}.${mac}` });
+    expect(status).toBe(401);
+  });
+
+  it("refuses a signed token that carries no expiry", async () => {
+    // Without exp a token would be valid forever, so one leaked header becomes
+    // a permanent key. The deterministic check lives in tests/unit/token.test.js,
+    // which can sign with the same secret the verify() call will use.
+    const { sign } = await import("../../src/api/lib/token.js");
+    const { status } = await call("/auth/me", {
+      token: sign({ role: "user", id: 1, email: "valeria.mendez@example.com", name: "Valeria" }),
+    });
+    expect(status).toBe(401);
+  });
+
   it("registers a new user and scopes it to the session", async () => {
     const sid = session();
     const email = `user-${Date.now()}@example.com`;
@@ -355,6 +379,26 @@ describe("validation that used to reach the database", () => {
     expect(status).toBe(400);
   });
 
+  it("answers a null skill entry with 400, not 500", async () => {
+    const { status, data } = await call("/users/me/skills", {
+      method: "PUT", token, body: { skills: [null] },
+    });
+    expect(status).toBe(400);
+    expect(data.error).toBe("invalid_field");
+  });
+
+  it("rejects a non-string job description instead of storing its JSON", async () => {
+    const login = await call("/auth/company/login", {
+      method: "POST", body: { email: "talent@northwind.example.com", password: "demo1234" },
+    });
+    const { status, data } = await call("/jobs", {
+      method: "POST", token: login.data.token,
+      body: { title: "Object description", description: { a: 1 } },
+    });
+    expect(status).toBe(400);
+    expect(data.error).toBe("invalid_field");
+  });
+
   it("rejects a duplicate company name", async () => {
     const { status, data } = await call("/auth/company/register", {
       method: "POST",
@@ -419,5 +463,65 @@ describe("company applicant visibility", () => {
     const seen = await call("/applications/me", { token, sid: session() });
     expect(seen.status).toBe(200);
     expect(seen.data.applications.every((app) => app.user_id === me.data.user.user_id)).toBe(true);
+  });
+});
+
+describe("concurrency", () => {
+  it("answers every simultaneous application with the same already_applied error", async () => {
+    const sid = session();
+    const user = await call("/auth/register", {
+      method: "POST", sid,
+      body: { firstName: "Race", lastName: "Two", email: `race-${Date.now()}@example.com`, password: "secret123" },
+    });
+    const jobId = (await call("/jobs")).data.jobs[0].job_id;
+
+    const attempts = await Promise.all(Array.from({ length: 5 }, () =>
+      call("/applications", {
+        method: "POST", sid, token: user.data.token, body: { jobId },
+      })));
+
+    const created = attempts.filter((a) => a.status === 201);
+    expect(created).toHaveLength(1);
+    // Every loser must read the same thing. Before this, some got a generic
+    // 409 from the unique index and others the explicit 400.
+    for (const loser of attempts.filter((a) => a.status !== 201)) {
+      expect(loser.status).toBe(400);
+      expect(loser.data.error).toBe("already_applied");
+    }
+  });
+});
+
+describe("public data does not leak other visitors", () => {
+  it("does not list another session's users in the admin surface", async () => {
+    const sidA = session();
+    const sidB = session();
+    const email = `scoped-${Date.now()}@example.com`;
+    await call("/auth/register", {
+      method: "POST", sid: sidA,
+      body: { firstName: "Scoped", lastName: "One", email, password: "secret123" },
+    });
+
+    const mine = await call("/admin/users", { sid: sidA });
+    expect(mine.data.users.some((u) => u.email === email)).toBe(true);
+
+    const theirs = await call("/admin/users", { sid: sidB });
+    expect(theirs.data.users.some((u) => u.email === email)).toBe(false);
+  });
+
+  it("does not list another session's reviews", async () => {
+    const sidA = session();
+    const sidB = session();
+    const comment = `note-${Date.now()} only for A`;
+    await call("/admin/reviews", { method: "POST", sid: sidA, body: { comment } });
+
+    expect((await call("/admin/reviews", { sid: sidA })).data.reviews.some((r) => r.comment === comment)).toBe(true);
+    expect((await call("/admin/reviews", { sid: sidB })).data.reviews.some((r) => r.comment === comment)).toBe(false);
+  });
+
+  it("never returns an email from the public profile endpoint", async () => {
+    const me = await call("/auth/me", { token });
+    const publicView = await call(`/users/${me.data.user.user_id}`);
+    expect(publicView.status).toBe(200);
+    expect(publicView.data.user.email).toBeUndefined();
   });
 });

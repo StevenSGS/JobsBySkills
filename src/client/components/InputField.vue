@@ -8,6 +8,8 @@
       @input="$emit('update:modelValue', $event.target.value)"
       :placeholder="placeholder"
       :required="required"
+      :autocomplete="autocomplete"
+      :name="name || id"
       class="input-field"
     />
   </div>
@@ -41,6 +43,17 @@ export default {
     required: {
       type: Boolean,
       default: false,
+    },
+    // Left empty by default so a field that is not a credential is not offered
+    // to the password manager. Login and signup pass "email", "current-password"
+    // or "new-password" explicitly, which is what makes autofill behave.
+    autocomplete: {
+      type: String,
+      default: '',
+    },
+    name: {
+      type: String,
+      default: '',
     },
   },
 };

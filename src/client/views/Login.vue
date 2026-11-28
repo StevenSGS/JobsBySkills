@@ -10,6 +10,7 @@
           id="email"
           label="Correo electrónico"
           type="email"
+          autocomplete="email"
           v-model="email"
           placeholder="tu@correo.com"
           required
@@ -18,6 +19,7 @@
           id="password"
           label="Contraseña"
           type="password"
+          autocomplete="current-password"
           v-model="password"
           placeholder="********"
           required

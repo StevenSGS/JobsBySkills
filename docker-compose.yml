@@ -52,6 +52,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jobsbyskills}:${POSTGRES_PASSWORD:-localdev}@database:5432/${POSTGRES_DB:-jobsbyskills}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+      # Signing key for session tokens. A value set here would be committed, so
+      # the api generates a random one at boot when this is empty; restarting
+      # the api then signs everyone out, which is fine for a local demo and is
+      # the safe default. A real deployment must set a long random value.
+      AUTH_SECRET: ${AUTH_SECRET:-}
       # seed (default) loads the fictional demo data; schema starts empty.
       START_MODE: ${START_MODE:-seed}
     ports:
