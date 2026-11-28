@@ -10,7 +10,10 @@
 // in the top requirement beats one who is mediocre in five minor ones.
 export function matchScore(userSkills, jobSkills) {
   if (!jobSkills.length) {
-    return { score: 0, matched: [], missing: [], extra: [], reason: "job has no skills listed" };
+    // A job with no skills has no basis for a score. Saying "0, weak fit" would
+    // be a lie dressed as a measurement, so the caller gets an explicit reason
+    // and the UI shows that instead of a number.
+    return { score: null, matched: [], missing: [], extra: [], reason: "no_skills" };
   }
 
   const mine = new Map(userSkills.map((s) => [s.name.toLowerCase(), s.level ?? 1]));
@@ -62,6 +65,16 @@ export function suggestions(match, jobSkills) {
 // match data, not from a template with random words.
 export function explain(match, jobTitle) {
   const parts = [];
+
+  // Two cases where a score would be meaningless, handled before any verdict is
+  // written. Both read as information rather than as a judgement of the person.
+  if (match.reason === "no_skills") {
+    return `${jobTitle} does not list any required skills yet, so there is nothing to compare against.`;
+  }
+  if (match.score === null) {
+    return `There is not enough information to score ${jobTitle} yet.`;
+  }
+
   if (match.score >= 80) {
     parts.push(`Strong fit for ${jobTitle}.`);
   } else if (match.score >= 50) {

@@ -9,10 +9,10 @@ import { matchScore, suggestions, explain, rankCandidates, fallbackPlan } from "
 const skill = (name, weight = 1) => ({ name, weight });
 
 describe("matchScore", () => {
-  it("returns 0 when the job lists no skills", () => {
+  it("returns no score when the job lists no skills", () => {
     const result = matchScore([{ name: "Vue", level: 3 }], []);
-    expect(result.score).toBe(0);
-    expect(result.reason).toMatch(/no skills/);
+    expect(result.score).toBeNull();
+    expect(result.reason).toBe("no_skills");
   });
 
   it("scores 0 when nothing matches", () => {
@@ -125,5 +125,19 @@ describe("fallbackPlan", () => {
     const plan = fallbackPlan([]);
     expect(plan.length).toBeGreaterThan(30);
     expect(plan).not.toMatch(/undefined|null/);
+  });
+});
+
+describe("a job with no skills", () => {
+  it("returns no score instead of zero", () => {
+    const result = matchScore([{ name: "Vue", level: 5 }], []);
+    expect(result.score).toBeNull();
+    expect(result.reason).toBe("no_skills");
+  });
+
+  it("explains that there is nothing to compare, not that the fit is weak", () => {
+    const text = explain(matchScore([{ name: "Vue", level: 5 }], []), "Backend engineer");
+    expect(text).toMatch(/does not list any required skills/);
+    expect(text).not.toMatch(/Weak fit/);
   });
 });

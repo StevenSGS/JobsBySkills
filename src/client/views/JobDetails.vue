@@ -73,11 +73,15 @@
 
       <template v-if="fit && !fitLoading">
         <div class="score-row">
-          <div class="score-ring" :class="scoreClass">{{ fit.score }}<span>/100</span></div>
+          <!-- A null score means there was nothing to compare, not a bad match.
+               Showing "0/100" there would be a verdict the data does not support. -->
+          <div v-if="fit.score !== null" class="score-ring" :class="scoreClass">
+            {{ fit.score }}<span>/100</span>
+          </div>
           <p class="narrative">{{ fit.narrative }}</p>
         </div>
 
-        <div class="fit-columns">
+        <div v-if="fit.score !== null" class="fit-columns">
           <div>
             <h4>Coinciden</h4>
             <ul v-if="fit.matched?.length" class="fit-list matched">
@@ -169,7 +173,7 @@ export default {
       return formatSalary(this.job.salary_min, this.job.salary_max, this.job.currency);
     },
     scoreClass() {
-      if (!this.fit) return '';
+      if (!this.fit || this.fit.score === null) return '';
       if (this.fit.score >= 70) return 'high';
       if (this.fit.score >= 40) return 'mid';
       return 'low';
