@@ -12,7 +12,14 @@
     </button>
 
     <transition name="ai-fade">
-      <div v-if="open" class="ai-key-dropdown" @click.stop>
+      <div
+      v-if="open"
+      class="ai-key-dropdown"
+      role="dialog"
+      aria-label="Clave de IA"
+      @click.stop
+      @keydown.esc.stop="open = false"
+    >
         <p class="ai-key-title">Clave de IA del visitante</p>
         <p class="ai-key-note">
           Sin clave funciona el análisis por habilidades. Con clave se añade la explicación redactada.
@@ -83,6 +90,17 @@ const FALLBACK_PROVIDERS = [
   { id: 'custom', label: 'Custom base URL' },
 ];
 
+// Mirrors the server rule: https everywhere, plain http only for a local server.
+function isAcceptableBase(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:') return true;
+    return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export default {
   name: 'AiKeyPanel',
   components: { BaseButton },
@@ -108,9 +126,11 @@ export default {
   mounted() {
     this.loadProviders();
     document.addEventListener('click', this.closeOnOutside);
+    document.addEventListener('keydown', this.closeOnEscape);
   },
   beforeUnmount() {
     document.removeEventListener('click', this.closeOnOutside);
+    document.removeEventListener('keydown', this.closeOnEscape);
   },
   methods: {
     async loadProviders() {
@@ -139,25 +159,36 @@ export default {
     closeOnOutside(event) {
       if (this.open && !this.$el.contains(event.target)) this.open = false;
     },
+    closeOnEscape(event) {
+      if (this.open && event.key === 'Escape') {
+        this.open = false;
+        this.$el.querySelector('.ai-key-trigger')?.focus();
+      }
+    },
     onProviderChange() {
       this.saved = false;
       if (this.form.provider !== 'custom') this.form.base = '';
     },
     save() {
       const key = (this.form.key || '').trim();
+      const base = (this.form.base || '').trim();
       this.error = '';
       if (key && key.length < 8) {
         this.error = 'La clave parece demasiado corta.';
         return;
       }
-      if (this.form.provider === 'custom' && key && !this.form.base) {
+      if (this.form.provider === 'custom' && key && !base) {
         this.error = 'Elige la URL base para el proveedor personalizado.';
+        return;
+      }
+      if (base && !isAcceptableBase(base)) {
+        this.error = 'La URL base debe usar https:// (solo localhost puede usar http://).';
         return;
       }
       aiStore.methods.save({
         provider: this.form.provider,
         key,
-        base: this.form.base,
+        base,
         model: this.form.model,
       });
       this.saved = true;

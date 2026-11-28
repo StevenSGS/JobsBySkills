@@ -27,7 +27,7 @@
           <td>{{ company.industry || '—' }}</td>
           <td>{{ company.company_size || '—' }}</td>
           <td>
-            <a v-if="company.website" :href="company.website" target="_blank" rel="noopener noreferrer">abrir</a>
+            <a v-if="safeWebsite(company.website)" :href="safeWebsite(company.website)" target="_blank" rel="noopener noreferrer">abrir</a>
             <span v-else>—</span>
           </td>
         </tr>
@@ -44,6 +44,7 @@
 <script>
 import LoadState from '../../components/LoadState.vue';
 import client from '../../api/client';
+import { safeWebsite } from '../../utils/format';
 
 export default {
   name: 'AdminUsers',
@@ -59,6 +60,7 @@ export default {
     this.load();
   },
   methods: {
+    safeWebsite,
     async load() {
       this.loading = true;
       this.error = '';

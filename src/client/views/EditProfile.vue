@@ -19,7 +19,7 @@
             placeholder="Una o dos frases sobre lo que haces."></textarea>
         </div>
         <div class="form-actions">
-          <BaseButton type="primary" native-type="submit">{{ saving ? 'guardando...' : 'Guardar datos' }}</BaseButton>
+          <BaseButton type="primary" native-type="submit" :disabled="saving">{{ saving ? 'guardando...' : 'Guardar datos' }}</BaseButton>
         </div>
       </form>
 
@@ -142,6 +142,7 @@ export default {
       this.selected = { ...this.selected, [skillId]: Number(value) };
     },
     async saveProfile() {
+      if (this.saving) return;
       this.saving = true;
       this.saveMessage = '';
       try {
@@ -157,6 +158,7 @@ export default {
       }
     },
     async saveSkills() {
+      if (this.savingSkills) return;
       this.savingSkills = true;
       this.saveMessage = '';
       try {

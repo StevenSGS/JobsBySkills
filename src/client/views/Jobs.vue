@@ -19,7 +19,7 @@
         <option value="hybrid">Híbrido</option>
         <option value="onsite">Presencial</option>
       </select>
-      <BaseButton type="primary" native-type="submit">Buscar</BaseButton>
+      <BaseButton type="primary" native-type="submit" :disabled="loading">Buscar</BaseButton>
     </form>
 
     <div v-if="activeSkill" class="active-filter">

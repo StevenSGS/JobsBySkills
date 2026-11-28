@@ -17,6 +17,19 @@ Un título como "ingeniero senior" comprime mucho contexto y pierde casi todo al
 
 Solo requiere un motor de contenedores: Docker o Podman, indistintamente.
 
+Sin terminal, con doble clic:
+
+| Fichero | Sistema |
+|---|---|
+| `start.sh` | Linux y BSD |
+| `start.command` | macOS |
+| `start.bat` | Windows |
+
+Los tres abren un menú cuando hay terminal y arrancan sin preguntar cuando no
+lo hay, que es lo que ocurre al hacer doble clic desde el gestor de archivos.
+
+Desde una terminal:
+
 ```sh
 git clone https://github.com/StevenSGS/JobsBySkills.git
 cd JobsBySkills
@@ -36,6 +49,7 @@ El script detecta qué motor hay disponible, elige el proveedor de compose que f
 | Comando | Efecto |
 |---|---|
 | `./scripts/dev.sh` | Levanta todo y espera al health check |
+| `./scripts/dev.sh --empty` | Solo el esquema, base vacía |
 | `./scripts/dev.sh --fresh` | Borra el volumen y vuelve a sembrar |
 | `./scripts/dev.sh --status` | Muestra motor, contenedores y URLs |
 | `./scripts/dev.sh --logs` | Sigue el log de la API |

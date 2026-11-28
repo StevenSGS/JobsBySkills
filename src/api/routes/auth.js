@@ -7,7 +7,7 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import { createRepository } from "../lib/repository.js";
-import { wrap, requireEmail, requirePassword, requireString, bad, conflict, unauthorized } from "../lib/validate.js";
+import { wrap, requireEmail, requirePassword, requireString, bad, conflict, HttpError } from "../lib/validate.js";
 import { makeToken, requireAuth } from "../lib/token.js";
 
 export function authRoutes(pool) {
@@ -42,7 +42,7 @@ export function authRoutes(pool) {
 
     const user = await repo.findUserByEmail(email);
     if (!user || !(await bcrypt.compare(password, user.password))) {
-      throw unauthorized("wrong email or password");
+      throw new HttpError(401, "invalid_credentials", "wrong email or password");
     }
 
     res.json({
@@ -60,6 +60,9 @@ export function authRoutes(pool) {
 
     if (await repo.findCompanyByEmail(email)) {
       throw conflict("email_taken", "that company email is already registered");
+    }
+    if (await repo.findCompanyByName(name)) {
+      throw conflict("name_taken", "a company with that name is already registered");
     }
 
     const hash = await bcrypt.hash(password, 10);
@@ -81,7 +84,7 @@ export function authRoutes(pool) {
 
     const company = await repo.findCompanyByEmail(email);
     if (!company || !(await bcrypt.compare(password, company.password))) {
-      throw unauthorized("wrong email or password");
+      throw new HttpError(401, "invalid_credentials", "wrong email or password");
     }
 
     res.json({

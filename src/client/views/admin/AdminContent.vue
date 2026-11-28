@@ -15,7 +15,7 @@
           <label class="field-label" for="postContent">Contenido</label>
           <textarea id="postContent" v-model="draft.content" class="text-field" rows="6"></textarea>
         </div>
-        <BaseButton type="primary" native-type="submit">{{ saving ? 'publicando...' : 'Publicar' }}</BaseButton>
+        <BaseButton type="primary" native-type="submit" :disabled="saving">{{ saving ? 'publicando...' : 'Publicar' }}</BaseButton>
       </form>
     </BaseCard>
 
@@ -121,6 +121,7 @@ export default {
       }
     },
     async createPost() {
+      if (this.saving) return;
       this.saving = true;
       this.message = '';
       try {

@@ -46,7 +46,7 @@
           placeholder="********"
           required
         />
-        <BaseButton type="primary" native-type="submit">{{ loading ? 'creando...' : 'Registrarse' }}</BaseButton>
+        <BaseButton type="primary" native-type="submit" :disabled="loading">{{ loading ? 'creando...' : 'Registrarse' }}</BaseButton>
       </form>
       <p class="alt-action">
         ¿Ya tienes cuenta? <router-link to="/login">Inicia sesión</router-link>
@@ -85,6 +85,7 @@ export default {
   },
   methods: {
     async handleSignup() {
+      if (this.loading) return;
       if (this.password !== this.confirmPassword) {
         this.error = 'Las contraseñas no coinciden.';
         return;

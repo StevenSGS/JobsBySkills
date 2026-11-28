@@ -12,9 +12,10 @@ export function applicationRoutes(pool) {
   const repo = createRepository(pool);
 
   router.get("/me", requireAuth("user"), wrap(async (req, res) => {
-    const applications = await repo.listApplications({
-      userId: req.auth.id, sessionId: req.sessionId,
-    });
+    // Scoped by the authenticated user, not by the demo session: a signed-in
+    // candidate who opens a second tab still has the same account and must see
+    // their own applications. The user id is a stronger filter than a session.
+    const applications = await repo.listApplications({ userId: req.auth.id });
     res.json({ applications });
   }));
 
@@ -24,10 +25,12 @@ export function applicationRoutes(pool) {
     if (!job) throw notFound("job not found");
     if (job.status !== "open") throw bad("job_closed", "this job is not accepting applications");
 
-    const existing = await repo.listApplications({
-      userId: req.auth.id, jobId, sessionId: req.sessionId,
-    });
-    if (existing.length > 0) throw bad("already_applied", "already applied to this job");
+    // The unique constraint is (user_id, job_id), not per session, so the check
+    // has to be just as wide or a second tab would reach the unique index and
+    // surface as a 500.
+    if (await repo.hasApplication(req.auth.id, jobId)) {
+      throw bad("already_applied", "already applied to this job");
+    }
 
     const application = await repo.createApplication({
       userId: req.auth.id, jobId,
@@ -38,9 +41,11 @@ export function applicationRoutes(pool) {
   }));
 
   router.get("/company", requireAuth("company"), wrap(async (req, res) => {
-    res.json({ applications: await repo.listApplications({
-      companyId: req.auth.id, sessionId: req.sessionId,
-    }) });
+    // Deliberately not scoped by demo session: an applicant opens the site in
+    // their own browser, so their application carries their session, not the
+    // company's. The company id in the query is what restricts this to offers
+    // the caller owns.
+    res.json({ applications: await repo.listApplications({ companyId: req.auth.id }) });
   }));
 
   router.patch("/:id/status", requireAuth("company"), wrap(async (req, res) => {

@@ -18,11 +18,21 @@ const SERVER_MESSAGES = {
   rate_limited: 'Demasiadas peticiones seguidas. Espera un momento.',
   not_found: 'No encontramos lo que buscabas.',
   provider_error: 'El proveedor de IA rechazó la petición. Revisa tu clave.',
+  provider_auth_error: 'El proveedor de IA rechazó la clave. Revisa que sea la correcta para ese proveedor.',
   provider_timeout: 'El proveedor de IA tardó demasiado en responder.',
   provider_unreachable: 'No se pudo contactar al proveedor de IA.',
   invalid_base_url: 'La URL base de la IA no es válida (debe ser https).',
   unauthorized: 'Tu sesión expiró. Inicia sesión otra vez.',
+  invalid_credentials: 'El correo o la contraseña no son correctos.',
+  name_taken: 'Ya existe una empresa registrada con ese nombre.',
+  invalid_email: 'Ese correo no tiene un formato válido.',
+  invalid_field: 'Hay un dato del formulario que no es válido.',
+  invalid_id: 'El identificador no es válido.',
+  conflict: 'Ese registro ya existe.',
+  payload_too_large: 'El contenido enviado es demasiado grande.',
+  invalid_json: 'El contenido enviado no tiene el formato esperado.',
   internal_error: 'El servidor falló al responder. Inténtalo de nuevo.',
+  unavailable: 'El servidor no está disponible ahora mismo. Vuelve a intentarlo en un momento.',
 };
 
 export class ApiError extends Error {
@@ -100,9 +110,9 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-    } catch (cause) {
+    } catch {
       throw new ApiError(
-        `No hay conexión con el servidor (${cause?.message || 'error de red'}). Inténtalo de nuevo.`,
+        'No hay conexión con el servidor. Comprueba tu red y vuelve a intentarlo.',
         0,
         'network',
       );
@@ -115,10 +125,25 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 
     if (!response.ok) {
       const code = data && data.error;
-      if (response.status === 401) authStore.methods.clearSession();
-      const message = response.status >= 500
-        ? SERVER_MESSAGES.internal_error
-        : SERVER_MESSAGES[code] || (data && data.message) || `Error ${response.status}`;
+      // Only an authentication failure of our own API ends the session. A 401
+      // relayed from an AI provider means the visitor's key is wrong, so logging
+      // them out of the app over it would be a different and worse problem.
+      const isOurAuthFailure = code === 'unauthorized' || code === 'account_gone';
+      if (response.status === 401 && isOurAuthFailure && authStore.methods.getToken()) {
+        authStore.methods.clearSession();
+      }
+      // A 5xx with no JSON body comes from the frontend proxy, not the API: the
+      // backend is unreachable, which is a different thing to say than "it
+      // failed to answer".
+      const known = code && SERVER_MESSAGES[code];
+      const unreachable = response.status >= 500 && !data;
+      const message = known
+        ? SERVER_MESSAGES[code]
+        : unreachable
+          ? SERVER_MESSAGES.unavailable
+          : response.status >= 500
+            ? SERVER_MESSAGES.internal_error
+            : (data && data.message) || `Error ${response.status}`;
       throw new ApiError(message, response.status, code);
     }
 

@@ -13,7 +13,7 @@
             <span v-if="company.founded" class="tag">Fundada en {{ company.founded }}</span>
           </div>
           <div class="company-actions">
-            <a v-if="company.website" :href="company.website" target="_blank" rel="noopener noreferrer">
+            <a v-if="safeWebsite(company.website)" :href="safeWebsite(company.website)" target="_blank" rel="noopener noreferrer">
               <BaseButton type="secondary">Sitio web</BaseButton>
             </a>
             <template v-if="isOwner">
@@ -63,6 +63,7 @@ import JobCard from '../../components/JobCard.vue';
 import LoadState from '../../components/LoadState.vue';
 import client from '../../api/client';
 import authStore from '../../store/authStore';
+import { safeWebsite } from '../../utils/format';
 
 export default {
   name: 'CompanyProfileView',
@@ -97,6 +98,7 @@ export default {
     },
   },
   methods: {
+    safeWebsite,
     async load() {
       this.loading = true;
       this.error = '';

@@ -22,7 +22,7 @@
           placeholder="********"
           required
         />
-        <BaseButton type="primary" native-type="submit">{{ loading ? 'entrando...' : 'Iniciar sesión' }}</BaseButton>
+        <BaseButton type="primary" native-type="submit" :disabled="loading">{{ loading ? 'entrando...' : 'Iniciar sesión' }}</BaseButton>
       </form>
 
       <p class="alt-action">
@@ -59,6 +59,7 @@ export default {
   },
   methods: {
     async handleLogin() {
+      if (this.loading) return;
       this.errorMessage = '';
 
       if (!this.email || !this.password) {

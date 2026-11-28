@@ -50,6 +50,12 @@
           {{ fitLoading ? 'analizando...' : '¿Encajo?' }}
         </BaseButton>
       </div>
+      <p v-if="isUser && job && job.status !== 'open'" class="apply-message is-info">
+        Esta oferta ya no acepta postulaciones.
+      </p>
+      <p v-else-if="isUser && applied && !applyMessage" class="apply-message is-info">
+        Ya te postulaste a esta oferta.
+      </p>
       <p v-if="applyMessage" class="apply-message" :class="applyError ? 'is-error' : 'is-ok'">
         {{ applyMessage }}
       </p>
@@ -139,6 +145,7 @@ export default {
       applying: false,
       applyMessage: '',
       applyError: false,
+      applied: false,
       fit: null,
       fitLoading: false,
       fitError: '',
@@ -152,7 +159,7 @@ export default {
       return authStore.state.userType === 'user' && authStore.state.isAuthenticated;
     },
     canApply() {
-      return this.isUser && this.job && this.job.status === 'open';
+      return this.isUser && this.job && this.job.status === 'open' && !this.applied;
     },
     hasAiKey() {
       return aiStore.methods.hasKey();
@@ -181,27 +188,44 @@ export default {
       try {
         const data = await client.get(`/jobs/${this.$route.params.id}`, { auth: false });
         this.job = data.job;
+        if (this.isUser) await this.loadApplied();
       } catch (err) {
         this.error = err.message;
       } finally {
         this.loading = false;
       }
     },
+    async loadApplied() {
+      try {
+        const data = await client.get('/applications/me');
+        this.applied = (data?.applications || [])
+          .some((app) => Number(app.job_id) === Number(this.job.job_id));
+      } catch {
+        // Knowing whether you already applied is a nicety; failing to check it
+        // must not break the page. The server still rejects a duplicate.
+        this.applied = false;
+      }
+    },
     async applyForJob() {
+      if (this.applying) return;
       this.applying = true;
       this.applyMessage = '';
       this.applyError = false;
       try {
         await client.post('/applications', { jobId: this.job.job_id });
+        this.applied = true;
         this.applyMessage = 'Postulación enviada. Puedes seguirla en «Mis postulaciones».';
       } catch (err) {
         this.applyError = true;
         this.applyMessage = err.message;
+        // A rejected duplicate is still a known state: stop offering the button.
+        if (err.code === 'already_applied') this.applied = true;
       } finally {
         this.applying = false;
       }
     },
     async runFit() {
+      if (this.fitLoading) return;
       this.fitLoading = true;
       this.fitError = '';
       this.improvePlan = '';
@@ -215,6 +239,7 @@ export default {
       }
     },
     async runImprove() {
+      if (this.improveLoading) return;
       this.improveLoading = true;
       this.improveError = '';
       try {
@@ -316,6 +341,7 @@ export default {
 
 .apply-message.is-ok { color: #1e7e34; }
 .apply-message.is-error { color: var(--color-error-text); }
+.apply-message.is-info { color: var(--color-text); opacity: 0.75; }
 
 .ai-card {
   margin-top: 1.5rem;

@@ -2,7 +2,7 @@ import express from "express";
 import { createRepository } from "../lib/repository.js";
 import { wrap, requireId, notFound } from "../lib/validate.js";
 import { requireAuth } from "../lib/token.js";
-import { matchScore, suggestions, explain, rankCandidates } from "../lib/matching.js";
+import { matchScore, suggestions, explain, rankCandidates, fallbackPlan } from "../lib/matching.js";
 import { complete, readKey, PROVIDERS } from "../lib/ai-client.js";
 import { log } from "../lib/log.js";
 
@@ -52,6 +52,9 @@ export function aiRoutes(pool) {
         });
         source = "model";
       } catch (error) {
+        // A rejected configuration (bad base URL, unusable provider) is the
+        // visitor's to fix, so say so. Only an outage degrades to the local text.
+        if (error.status === 400) throw error;
         log.warn("fit narrative fell back", { message: error.message });
       }
     }
@@ -81,9 +84,9 @@ export function aiRoutes(pool) {
     const match = matchScore(userSkills, job.skills);
     const tips = suggestions(match, job.skills);
 
-    let plan;
+    let trimmed = "";
     try {
-      plan = await complete(req, {
+      trimmed = (await complete(req, {
         system:
           "You are a career coach. Produce a short, concrete plan: three numbered actions " +
           "the candidate can take this month to become a better fit. No filler, no praise, " +
@@ -93,10 +96,15 @@ export function aiRoutes(pool) {
           `Missing skills: ${tips.map((t) => t.skill).join(", ") || "none"}\n` +
           `Current skills: ${userSkills.map((s) => `${s.name} (${s.level}/5)`).join(", ")}`,
         maxTokens: 500,
-      });
+      })).trim();
     } catch (error) {
       return res.status(error.status ?? 502).json({ error: error.code ?? "provider_error", message: error.message });
     }
+
+    // Some models answer with an opening sentence and stop, or return nothing at
+    // all. A blank plan reads as a broken feature, so fall back to the concrete
+    // gaps this request already computed instead of showing an empty box.
+    const plan = trimmed.length >= 40 ? trimmed : fallbackPlan(tips);
 
     res.json({ job_id: jobId, score: match.score, missing: tips.map((t) => t.skill), plan, source: "model" });
   }));
@@ -108,9 +116,7 @@ export function aiRoutes(pool) {
     if (!job) throw notFound("job not found");
     if (job.company_id !== req.auth.id) throw notFound("job not found for this company");
 
-    const applications = await repo.listApplications({
-      jobId, companyId: req.auth.id, sessionId: req.sessionId,
-    });
+    const applications = await repo.listApplications({ jobId, companyId: req.auth.id });
 
     const candidates = await Promise.all(applications.map(async (app) => ({
       application_id: app.application_id,

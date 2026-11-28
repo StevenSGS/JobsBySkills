@@ -32,7 +32,7 @@
         </div>
 
         <div class="form-actions">
-          <BaseButton type="primary" native-type="submit">{{ saving ? 'guardando...' : 'Guardar cambios' }}</BaseButton>
+          <BaseButton type="primary" native-type="submit" :disabled="saving">{{ saving ? 'guardando...' : 'Guardar cambios' }}</BaseButton>
           <router-link :to="`/company/profile/${companyId}`">
             <BaseButton type="secondary">Ver perfil</BaseButton>
           </router-link>
@@ -107,6 +107,7 @@ export default {
       }
     },
     async save() {
+      if (this.saving) return;
       this.saving = true;
       this.message = '';
       try {

@@ -24,14 +24,14 @@ services:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
-      # Applied only when the volume is empty, which is exactly the intent:
-      # a fresh checkout gets a working database with fictional data.
+      # Only the schema runs at volume creation. The seed is applied by the api
+      # at boot, because the launcher can ask for an empty database and an
+      # initdb script cannot honour a flag that arrives later.
       #
       # The :z suffix relabels the bind mount for SELinux. Docker ignores it,
-      # Podman on a enforcing host cannot read the files without it, and a
+      # Podman on an enforcing host cannot read the files without it, and a
       # shared compose file has to work on both.
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro,z
-      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro,z
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobsbyskills} -d ${POSTGRES_DB:-jobsbyskills}"]
       interval: 5s
@@ -52,6 +52,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jobsbyskills}:${POSTGRES_PASSWORD:-localdev}@database:5432/${POSTGRES_DB:-jobsbyskills}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+      # seed (default) loads the fictional demo data; schema starts empty.
+      START_MODE: ${START_MODE:-seed}
     ports:
       - "127.0.0.1:${API_PORT:-3000}:3000"
     volumes:

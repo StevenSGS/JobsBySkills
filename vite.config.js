@@ -11,7 +11,7 @@ export default defineConfig({
     // reverse proxy, which is why the client has one API_BASE and no branching.
     proxy: {
       '/api': {
-        target: process.env.VITE_DEV_API || 'http://127.0.0.1:3100',
+        target: process.env.VITE_DEV_API || 'http://127.0.0.1:3000',
         changeOrigin: true,
       },
     },

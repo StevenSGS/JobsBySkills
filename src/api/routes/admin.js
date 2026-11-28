@@ -1,6 +1,6 @@
 import express from "express";
 import { createRepository } from "../lib/repository.js";
-import { wrap, forbidden, requireId } from "../lib/validate.js";
+import { wrap, bad, requireString, optionalInt } from "../lib/validate.js";
 
 // The admin surface is read-only and demo-scoped: it reports what the current
 // session created, never another visitor's rows and never seed data it could
@@ -60,8 +60,9 @@ export function adminRoutes(pool) {
   }));
 
   router.post("/reviews", wrap(async (req, res) => {
-    const comment = String(req.body?.comment ?? "").trim();
-    if (comment.length < 4) throw forbidden("a review needs a comment");
+    const comment = requireString(req.body?.comment, "comment", { max: 1000 });
+    if (comment.length < 4) throw bad("invalid_field", "a review needs a comment of at least 4 characters");
+    const rating = optionalInt(req.body.rating ?? 5, "rating", { min: 1, max: 5 }) ?? 5;
     const { rows } = await repo.raw(
       `INSERT INTO demo_reviews (reviewer_name, reviewer_role, company_name, rating, comment)
             VALUES ($1, $2, $3, $4, $5)
@@ -69,8 +70,8 @@ export function adminRoutes(pool) {
       [String(req.body.reviewerName ?? "Anonymous").slice(0, 80),
        String(req.body.reviewerRole ?? "Visitor").slice(0, 80),
        String(req.body.companyName ?? "Demo").slice(0, 120),
-       Math.min(5, Math.max(1, Number(req.body.rating) || 5)),
-       comment.slice(0, 1000)]);
+       rating,
+       comment]);
     res.status(201).json({ review: rows[0] });
   }));
 

@@ -62,3 +62,16 @@ export function fullName(user) {
   const last = user.last_name ?? user.lastName ?? '';
   return `${first} ${last}`.trim() || user.name || user.email || '';
 }
+
+// Only an absolute http(s) address is a link. Anything else (javascript:,
+// data:, a bare host) is rendered as plain text by the caller, so a stored
+// value cannot become a navigation target.
+export function safeWebsite(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value, window.location.origin);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+}

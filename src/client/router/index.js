@@ -14,6 +14,7 @@ import Blog from '../views/Blog.vue';
 import BlogPost from '../views/BlogPost.vue';
 import CompanyLogin from '../views/company/CompanyLogin.vue';
 import CompanySignup from '../views/company/CompanySignup.vue';
+import NotFound from '../views/NotFound.vue';
 
 import Clients from '../views/Clients.vue';
 import CompanyRequests from '../views/company/CompanyRequests.vue';
@@ -81,6 +82,9 @@ const routes = [
       { path: 'content', name: 'AdminContent', component: AdminContent },
     ],
   },
+
+  // Catch-all last: without it an unknown address renders an empty shell.
+  { path: '/:pathMatch(.*)*', name: 'NotFound', component: NotFound },
 ];
 
 const router = createRouter({

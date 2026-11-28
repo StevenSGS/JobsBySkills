@@ -4,7 +4,7 @@
 // that most needs to be provably right. No database, no network: pure functions.
 
 import { describe, it, expect } from "vitest";
-import { matchScore, suggestions, explain, rankCandidates } from "../../src/api/lib/matching.js";
+import { matchScore, suggestions, explain, rankCandidates, fallbackPlan } from "../../src/api/lib/matching.js";
 
 const skill = (name, weight = 1) => ({ name, weight });
 
@@ -110,5 +110,20 @@ describe("rankCandidates", () => {
     expect(ranked.map((c) => c.name)).toEqual(["B", "C", "A"]);
     expect(ranked[0].match.score).toBe(100);
     expect(ranked[2].match.missing).toEqual(["Go", "SQL"]);
+  });
+});
+
+describe("fallbackPlan", () => {
+  it("builds three concrete actions from the gaps", () => {
+    const plan = fallbackPlan([{ skill: "Go", weight: 3 }, { skill: "SQL", weight: 2 }]);
+    expect(plan.split("\n")).toHaveLength(2);
+    expect(plan).toMatch(/1\. .*Go/);
+    expect(plan).toMatch(/2\. .*SQL/);
+  });
+
+  it("says something useful when there is nothing missing", () => {
+    const plan = fallbackPlan([]);
+    expect(plan.length).toBeGreaterThan(30);
+    expect(plan).not.toMatch(/undefined|null/);
   });
 });

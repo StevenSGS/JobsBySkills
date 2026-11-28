@@ -83,6 +83,18 @@ export function explain(match, jobTitle) {
   return parts.join(" ");
 }
 
+// Deterministic plan used when the model returns nothing usable. Same contract
+// as the prompt asks for: three concrete actions built from the actual gaps.
+export function fallbackPlan(tips) {
+  if (!tips.length) {
+    return "El perfil ya cubre todas las habilidades pedidas. " +
+      "El siguiente paso es revisar la oferta con calma y postularse.";
+  }
+  return tips.slice(0, 3).map((tip, index) =>
+    `${index + 1}. Trabaja ${tip.skill}: prepara un ejemplo propio y práctico que puedas mostrar.`
+  ).join("\n");
+}
+
 // Candidate ranking for the company side. Same idea, opposite direction: the
 // job's weights decide who ranks first, and each entry keeps its reasoning.
 export function rankCandidates(jobSkills, candidates) {

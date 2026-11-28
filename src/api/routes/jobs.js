@@ -1,6 +1,6 @@
 import express from "express";
 import { createRepository } from "../lib/repository.js";
-import { wrap, requireId, requireString, optionalInt, notFound, oneOf } from "../lib/validate.js";
+import { wrap, requireId, requireString, optionalInt, notFound, oneOf, bad } from "../lib/validate.js";
 import { requireAuth } from "../lib/token.js";
 
 export function jobRoutes(pool) {
@@ -8,11 +8,25 @@ export function jobRoutes(pool) {
   const repo = createRepository(pool);
 
   router.get("/", wrap(async (req, res) => {
+    // "all" lists every status; a specific status is honoured; no value means
+    // "open", which is what a visitor browsing offers should see.
+    const requested = typeof req.query.status === "string" ? req.query.status : "";
+    const status = requested === "all"
+      ? null
+      : ["open", "closed", "draft"].includes(requested)
+        ? requested
+        : "open";
     const jobs = await repo.listJobs({
-      status: req.query.status === "all" ? null : "open",
-      search: req.query.q ? String(req.query.q).slice(0, 100) : null,
-      skill: req.query.skill ? String(req.query.skill).slice(0, 100) : null,
-      modality: req.query.modality ? String(req.query.modality) : null,
+      status,
+      search: typeof req.query.q === "string" && req.query.q.trim()
+        ? req.query.q.trim().slice(0, 100)
+        : null,
+      skill: typeof req.query.skill === "string" && req.query.skill.trim()
+        ? req.query.skill.trim().slice(0, 100)
+        : null,
+      modality: typeof req.query.modality === "string" && req.query.modality.trim()
+        ? req.query.modality.trim()
+        : null,
     });
     res.json({ jobs });
   }));
@@ -25,16 +39,30 @@ export function jobRoutes(pool) {
 
   router.post("/", requireAuth("company"), wrap(async (req, res) => {
     const title = requireString(req.body.title, "title", { max: 200 });
+    if (Array.isArray(req.body.requirements) && req.body.requirements.length > 20) {
+      throw bad("invalid_field", "requirements must have at most 20 items");
+    }
+    const requirements = Array.isArray(req.body.requirements)
+      ? req.body.requirements
+          .map((item) => (typeof item === "string" ? item.trim() : ""))
+          .filter(Boolean)
+          .map((item) => item.slice(0, 500))
+      : [];
+    const salaryMin = optionalInt(req.body.salaryMin, "salaryMin", { min: 0, max: 1_000_000 });
+    const salaryMax = optionalInt(req.body.salaryMax, "salaryMax", { min: 0, max: 1_000_000 });
+    if (salaryMin !== null && salaryMax !== null && salaryMax < salaryMin) {
+      throw bad("invalid_field", "salaryMax must be greater than or equal to salaryMin");
+    }
     const jobId = await repo.createJob(req.auth.id, {
       title,
       description: req.body.description ?? null,
       location: req.body.location ?? null,
       modality: req.body.modality ? oneOf(req.body.modality, ["remote", "hybrid", "onsite"], "modality") : null,
       seniority: req.body.seniority ? oneOf(req.body.seniority, ["junior", "mid", "senior"], "seniority") : null,
-      salaryMin: optionalInt(req.body.salaryMin, "salaryMin", { min: 0, max: 1_000_000 }),
-      salaryMax: optionalInt(req.body.salaryMax, "salaryMax", { min: 0, max: 1_000_000 }),
+      salaryMin,
+      salaryMax,
       skillIds: Array.isArray(req.body.skillIds) ? req.body.skillIds.map((s) => requireId(s, "skillIds")).slice(0, 20) : [],
-      requirements: Array.isArray(req.body.requirements) ? req.body.requirements.slice(0, 20) : [],
+      requirements,
     });
     res.status(201).json({ jobId });
   }));

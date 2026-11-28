@@ -157,10 +157,12 @@ export default {
   align-items: center;
   gap: 1.25rem;
   flex-shrink: 1;
+  flex-wrap: wrap;
 }
 
 .navbar-right {
-  min-width: fit-content;
+  min-width: 0;
+  justify-content: flex-end;
 }
 
 .navbar-center {
@@ -266,5 +268,76 @@ export default {
   height: 22px;
   filter: invert(var(--color-text-filter-value, 0));
   flex-shrink: 0;
+}
+
+/* Below ~1440px the three nav groups stop fitting on one line. Dropping the
+   search to its own row keeps every control reachable, which a horizontal
+   scroll would not. */
+@media (max-width: 1440px) {
+  .navbar-container {
+    flex-wrap: wrap;
+    row-gap: 0.75rem;
+  }
+
+  /* fit-content keeps this group from shrinking, which is what caused the
+     horizontal overflow just below the widest breakpoint. */
+  .navbar-right {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .search-bar-nav {
+    max-width: none;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .navbar-left,
+  .navbar-right {
+    gap: 0.85rem;
+  }
+
+  .nav-links {
+    gap: 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .search-bar-nav {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .navbar-container {
+    justify-content: space-between;
+  }
+
+  .navbar-left,
+  .navbar-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .navbar-center {
+    order: 3;
+    width: 100%;
+    padding: 0;
+  }
+
+  .navbar-brand {
+    font-size: 1.25rem;
+  }
+
+  .nav-link {
+    font-size: 0.85rem;
+  }
+
+  .search-bar-nav :deep(.button) {
+    padding: 0.5rem 0.7rem;
+  }
 }
 </style>

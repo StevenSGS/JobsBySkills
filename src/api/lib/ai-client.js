@@ -54,15 +54,19 @@ export function readProvider(req) {
 function baseUrl(req) {
   const custom = req.get("x-ai-base");
   if (custom) {
+    let url;
     try {
-      const url = new URL(custom);
-      if (url.protocol !== "https:" && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(custom)) {
-        throw new Error("insecure");
-      }
-      return custom.replace(/\/+$/, "");
+      url = new URL(custom);
     } catch {
       throw new HttpError(400, "invalid_base_url", "base URL must be https, or http on localhost");
     }
+    // Check the parsed hostname, not the raw string: "http://localhost.evil.com"
+    // starts with "http://localhost" but is not a local address.
+    const isLocal = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocal)) {
+      throw new HttpError(400, "invalid_base_url", "base URL must be https, or http on localhost");
+    }
+    return custom.replace(/\/+$/, "");
   }
   const provider = readProvider(req);
   return PROVIDERS[provider].base.replace(/\/+$/, "");
@@ -90,8 +94,11 @@ async function postJson(url, headers, body) {
       // describes their key or their quota, never our infrastructure.
       let detail = text.slice(0, 300);
       try { detail = JSON.parse(text)?.error?.message ?? detail; } catch { /* keep raw */ }
-      throw new HttpError(response.status === 401 ? 401 : 502,
-        "provider_error", String(detail));
+      // A bad visitor key is reported with its own code and as a 502, never as a
+      // 401: a 401 would read as "your app session expired" and the client would
+      // sign the visitor out over a provider problem.
+      const code = response.status === 401 ? "provider_auth_error" : "provider_error";
+      throw new HttpError(502, code, String(detail));
     }
     return JSON.parse(text);
   } catch (error) {

@@ -20,6 +20,19 @@ declares, and explains the result instead of returning a bare number.
 
 Requires a container engine only: Docker or Podman, either one.
 
+Without a terminal, double-click:
+
+| File | System |
+|---|---|
+| `start.sh` | Linux and BSD |
+| `start.command` | macOS |
+| `start.bat` | Windows |
+
+All three show a menu when there is a terminal and start without asking when
+there is not, which is what happens on a double-click from a file manager.
+
+From a terminal:
+
 ```sh
 git clone https://github.com/StevenSGS/JobsBySkills.git
 cd JobsBySkills
@@ -41,6 +54,7 @@ data already loaded. It is idempotent: running it twice leaves the same state.
 | Command | Effect |
 |---|---|
 | `./scripts/dev.sh` | Start everything and wait for the health check |
+| `./scripts/dev.sh --empty` | Schema only, empty database |
 | `./scripts/dev.sh --fresh` | Drop the volume and seed again |
 | `./scripts/dev.sh --status` | Show engine, containers and URLs |
 | `./scripts/dev.sh --logs` | Follow the API log |

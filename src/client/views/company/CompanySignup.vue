@@ -34,7 +34,7 @@
           placeholder="********"
           required
         />
-        <BaseButton type="primary" native-type="submit">{{ loading ? 'creando...' : 'Crear cuenta' }}</BaseButton>
+        <BaseButton type="primary" native-type="submit" :disabled="loading">{{ loading ? 'creando...' : 'Crear cuenta' }}</BaseButton>
       </form>
 
       <p class="alt-action">
@@ -71,6 +71,7 @@ export default {
   },
   methods: {
     async handleSignup() {
+      if (this.loading) return;
       if (this.password.length < 8) {
         this.error = 'La contraseña debe tener al menos 8 caracteres.';
         return;

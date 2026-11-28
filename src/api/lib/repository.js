@@ -108,6 +108,12 @@ export function createRepository(pool) {
       return rows[0] ?? null;
     },
 
+    async findCompanyByName(name) {
+      const { rows } = await query(
+        `SELECT company_id FROM companies WHERE lower(name) = lower($1) LIMIT 1`, [name]);
+      return rows[0] ?? null;
+    },
+
     async findCompanyById(id) {
       const { rows } = await query(
         `SELECT company_id, name, email, logo, location, industry, company_size,
@@ -180,8 +186,9 @@ export function createRepository(pool) {
 
     // --------------------------------------------------------------- jobs ----
 
-    // One query for the list view, with skills aggregated so the frontend does
-    // not fire a request per card.
+    // Search is accent-insensitive: a Spanish demo cannot require the visitor to
+    // type "diseño" with the tilde. translate() is enough for the Latin set used
+    // here and avoids adding the unaccent extension to a managed database.
     async listJobs({ status = "open", search, skill, modality } = {}) {
       const { rows } = await query(
         `SELECT j.job_id, j.title, j.location, j.modality, j.seniority,
@@ -193,13 +200,16 @@ export function createRepository(pool) {
       LEFT JOIN job_skills js ON js.job_id = j.job_id
       LEFT JOIN skills s ON s.skill_id = js.skill_id
           WHERE ($1::text IS NULL OR j.status = $1)
-            AND ($2::text IS NULL OR j.title ILIKE '%' || $2 || '%'
-                 OR j.description ILIKE '%' || $2 || '%')
+            AND ($2::text IS NULL
+                 OR translate(lower(j.title), 'áéíóúüñ', 'aeiouun') LIKE '%' || translate(lower($2), 'áéíóúüñ', 'aeiouun') || '%'
+                 OR translate(lower(j.description), 'áéíóúüñ', 'aeiouun') LIKE '%' || translate(lower($2), 'áéíóúüñ', 'aeiouun') || '%'
+                 OR translate(lower(j.location), 'áéíóúüñ', 'aeiouun') LIKE '%' || translate(lower($2), 'áéíóúüñ', 'aeiouun') || '%')
             AND ($3::text IS NULL OR j.modality = $3)
             AND ($4::text IS NULL OR EXISTS (
                   SELECT 1 FROM job_skills js2
                     JOIN skills s2 ON s2.skill_id = js2.skill_id
-                   WHERE js2.job_id = j.job_id AND lower(s2.name) = lower($4)))
+                   WHERE js2.job_id = j.job_id
+                     AND translate(lower(s2.name), 'áéíóúüñ', 'aeiouun') = translate(lower($4), 'áéíóúüñ', 'aeiouun')))
        GROUP BY j.job_id, c.company_id, c.name, c.logo
        ORDER BY j.posted_at DESC
           LIMIT 100`, [status, search ?? null, modality ?? null, skill ?? null]);
@@ -285,7 +295,9 @@ export function createRepository(pool) {
 
     // ------------------------------------------------------- applications ----
 
-    // sessionId scopes the result to the caller's own rows plus seed rows.
+    // sessionId is optional: when present it scopes the candidate's own list to
+    // the rows this browser created. Company queries pass a companyId instead,
+    // because the applicant lives in a different session than the reviewer.
     async listApplications({ userId, jobId, companyId, sessionId }) {
       const { rows } = await query(
         `SELECT a.application_id, a.status, a.cover_note, a.applied_at, a.updated_at,
@@ -300,8 +312,8 @@ export function createRepository(pool) {
           WHERE ($1::int IS NULL OR a.user_id = $1)
             AND ($2::int IS NULL OR a.job_id = $2)
             AND ($3::int IS NULL OR j.company_id = $3)
-            AND (a.session_id IS NULL OR a.session_id = $4::uuid)
-       ORDER BY a.applied_at DESC`, [userId ?? null, jobId ?? null, companyId ?? null, sessionId]);
+            AND ($4::uuid IS NULL OR a.session_id IS NULL OR a.session_id = $4::uuid)
+       ORDER BY a.applied_at DESC`, [userId ?? null, jobId ?? null, companyId ?? null, sessionId ?? null]);
       return rows;
     },
 
@@ -312,6 +324,16 @@ export function createRepository(pool) {
            RETURNING application_id, status, applied_at`,
         [userId, jobId, coverNote ?? null, sessionId]);
       return rows[0];
+    },
+
+    // The uniqueness of an application is (user_id, job_id), independent of the
+    // demo session. Asking this before inserting keeps a second tab from
+    // reaching the unique index, which would surface as a 500.
+    async hasApplication(userId, jobId) {
+      const { rows } = await query(
+        `SELECT 1 FROM applications WHERE user_id = $1 AND job_id = $2 LIMIT 1`,
+        [userId, jobId]);
+      return rows.length > 0;
     },
 
     async updateApplicationStatus({ applicationId, companyId, status }) {

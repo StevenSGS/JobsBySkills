@@ -101,7 +101,7 @@
         </div>
 
         <div class="form-actions">
-          <BaseButton type="primary" native-type="submit">{{ saving ? 'guardando...' : 'Publicar oferta' }}</BaseButton>
+          <BaseButton type="primary" native-type="submit" :disabled="saving">{{ saving ? 'guardando...' : 'Publicar oferta' }}</BaseButton>
           <BaseButton type="secondary" @click="$router.push('/company/requests')">Cancelar</BaseButton>
         </div>
       </form>
@@ -306,6 +306,7 @@ export default {
       }
     },
     async save() {
+      if (this.saving) return;
       this.saving = true;
       this.saveMessage = '';
       try {
@@ -352,6 +353,7 @@ export default {
       }
     },
     async rankCandidates() {
+      if (this.rankLoading) return;
       this.rankLoading = true;
       this.rankError = '';
       try {

@@ -29,6 +29,15 @@ const pool = new Pool({
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+// Security headers for a JSON API: no sniffing, no framing, no referrer leak.
+// The frontend is served elsewhere, so this only governs API responses.
+app.use((_req, res, next) => {
+  res.set("X-Content-Type-Options", "nosniff");
+  res.set("X-Frame-Options", "DENY");
+  res.set("Referrer-Policy", "no-referrer");
+  res.set("Cross-Origin-Resource-Policy", "same-site");
+  next();
+});
 app.use(express.json({ limit: "256kb" }));
 app.use(requestContext);
 app.use(rateLimit());
@@ -73,6 +82,48 @@ async function waitForDatabase(attempts = 30) {
   throw new Error("database unreachable after retries");
 }
 
+// The launcher decides whether the database starts empty or seeded, and passes
+// the choice as START_MODE. Seeding is idempotent because seed.sql truncates
+// first, so restarting with the same mode is safe.
+const SEED_FILE = new URL("../database/seed.sql", import.meta.url);
+const SCHEMA_FILE = new URL("../database/schema.sql", import.meta.url);
+
+async function applySql(file) {
+  const { readFile } = await import("node:fs/promises");
+  const sql = await readFile(file, "utf8");
+  await pool.query(sql);
+}
+
+async function prepareData() {
+  const mode = process.env.START_MODE || "seed";
+
+  // The schema is always applied: an empty database still needs its tables.
+  try {
+    await applySql(SCHEMA_FILE);
+    log.info("schema applied");
+  } catch (error) {
+    log.warn("schema not applied", { message: error.message });
+  }
+
+  if (mode !== "seed") {
+    log.info("starting empty, schema only");
+    return;
+  }
+
+  const { rows } = await pool.query("SELECT count(*)::int AS n FROM jobs");
+  if (rows[0].n > 0) {
+    log.info("seed already present", { jobs: rows[0].n });
+    return;
+  }
+
+  try {
+    await applySql(SEED_FILE);
+    log.info("seed applied");
+  } catch (error) {
+    log.warn("seed not applied", { message: error.message });
+  }
+}
+
 async function start() {
   try {
     if (!process.env.DATABASE_URL) {
@@ -80,6 +131,7 @@ async function start() {
     }
     await waitForDatabase();
     log.info("database ready");
+    await prepareData();
 
     app.listen(port, () => log.info(`listening on http://localhost:${port}`));
   } catch (error) {

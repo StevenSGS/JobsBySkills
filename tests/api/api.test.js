@@ -154,6 +154,31 @@ describe("jobs", () => {
     expect(data.jobs.some((job) => job.skills.includes("Docker"))).toBe(true);
   });
 
+  it("ignores an empty search instead of returning nothing", async () => {
+    const all = await call("/jobs");
+    const blank = await call("/jobs?q=%20%20");
+    expect(blank.data.jobs.length).toBe(all.data.jobs.length);
+  });
+
+  it("shows only open jobs when the status is unknown", async () => {
+    const { data } = await call("/jobs?status=banana");
+    expect(data.jobs.every((job) => job.status === "open")).toBe(true);
+  });
+
+  it("honours an explicit closed or all status", async () => {
+    const all = await call("/jobs?status=all");
+    expect(all.data.jobs.length).toBeGreaterThan(0);
+    const closed = await call("/jobs?status=closed");
+    expect(closed.data.jobs.every((job) => job.status === "closed")).toBe(true);
+  });
+
+  it("searches without requiring accents", async () => {
+    const accented = await call(`/jobs?q=${encodeURIComponent("San José")}`);
+    const plain = await call("/jobs?q=san%20jose");
+    expect(plain.data.jobs.length).toBe(accented.data.jobs.length);
+    expect(plain.data.jobs.length).toBeGreaterThan(0);
+  });
+
   it("returns one job with skills and requirements", async () => {
     const list = await call("/jobs");
     const { status, data } = await call(`/jobs/${list.data.jobs[0].job_id}`);
@@ -262,5 +287,137 @@ describe("errors", () => {
   it("never leaks a stack trace", async () => {
     const { data } = await call("/does-not-exist");
     expect(JSON.stringify(data)).not.toMatch(/at .*\.js:/);
+  });
+
+  it("answers malformed JSON with a 400 and a readable code", async () => {
+    const response = await fetch(`${BASE}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{oops",
+    });
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.error).toBe("invalid_json");
+  });
+
+  it("rejects a body over the size limit with 413", async () => {
+    const response = await fetch(`${BASE}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "a@example.com", password: "x".repeat(300_000) }),
+    });
+    expect(response.status).toBe(413);
+  });
+
+  it("rejects a null byte in a blog slug instead of failing", async () => {
+    const { status, data } = await call("/blog/a%00b");
+    expect(status).toBe(404);
+    expect(data.error).toBe("not_found");
+  });
+
+  it("sends the basic security headers", async () => {
+    const response = await fetch(`${BASE}/api/jobs`);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it("does not grant CORS to an unrelated origin", async () => {
+    const response = await fetch(`${BASE}/api/jobs`, { headers: { origin: "https://evil.example" } });
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
+describe("validation that used to reach the database", () => {
+  it("rejects a salary range where the maximum is below the minimum", async () => {
+    const login = await call("/auth/company/login", {
+      method: "POST", body: { email: "talent@northwind.example.com", password: "demo1234" },
+    });
+    const { status, data } = await call("/jobs", {
+      method: "POST", token: login.data.token,
+      body: { title: "Range check", salaryMin: 5000, salaryMax: 1000 },
+    });
+    expect(status).toBe(400);
+    expect(data.error).toBe("invalid_field");
+  });
+
+  it("rejects a profile field longer than its column", async () => {
+    const { status } = await call("/users/me/profile", {
+      method: "PATCH", token, body: { headline: "x".repeat(5000) },
+    });
+    expect(status).toBe(400);
+  });
+
+  it("rejects a skill level outside 1..5", async () => {
+    const { status } = await call("/users/me/skills", {
+      method: "PUT", token, body: { skills: [{ skillId: 1, level: 9 }] },
+    });
+    expect(status).toBe(400);
+  });
+
+  it("rejects a duplicate company name", async () => {
+    const { status, data } = await call("/auth/company/register", {
+      method: "POST",
+      body: { companyName: "Northwind Analytics", email: `dupco-${Date.now()}@example.com`, password: "secret123" },
+    });
+    expect(status).toBe(409);
+    expect(data.error).toBe("name_taken");
+  });
+
+  it("rejects a non-http website", async () => {
+    const login = await call("/auth/company/login", {
+      method: "POST", body: { email: "talent@northwind.example.com", password: "demo1234" },
+    });
+    const { status } = await call("/companies/me/profile", {
+      method: "PATCH", token: login.data.token, body: { website: "javascript:alert(1)" },
+    });
+    expect(status).toBe(400);
+  });
+
+  it("does not 500 on a second application from another tab", async () => {
+    const jobId = (await call("/jobs")).data.jobs[0].job_id;
+    const first = await call("/auth/register", {
+      method: "POST", sid: session(),
+      body: { firstName: "Tab", lastName: "One", email: `tab-${Date.now()}@example.com`, password: "secret123" },
+    });
+    const created = await call("/applications", {
+      method: "POST", sid: session(), token: first.data.token, body: { jobId },
+    });
+    expect(created.status).toBe(201);
+
+    const otherTab = await call("/applications", {
+      method: "POST", sid: session(), token: first.data.token, body: { jobId },
+    });
+    expect(otherTab.status).toBe(400);
+    expect(otherTab.data.error).toBe("already_applied");
+  });
+});
+
+describe("company applicant visibility", () => {
+  it("shows an applicant who applied from a different browser session", async () => {
+    const company = await call("/auth/company/login", {
+      method: "POST", body: { email: "talent@northwind.example.com", password: "demo1234" },
+    });
+    const own = await call("/companies/me/jobs", { token: company.data.token });
+    const jobId = own.data.jobs.find((job) => job.status === "open").job_id;
+    const candidate = await call("/auth/register", {
+      method: "POST", sid: session(),
+      body: { firstName: "Cross", lastName: "Session", email: `cross-${Date.now()}@example.com`, password: "secret123" },
+    });
+    const applied = await call("/applications", {
+      method: "POST", sid: session(), token: candidate.data.token, body: { jobId },
+    });
+    expect(applied.status).toBe(201);
+
+    const seen = await call("/applications/company", { token: company.data.token, sid: session() });
+    expect(seen.status).toBe(200);
+    expect(seen.data.applications.some((app) => app.application_id === applied.data.application.application_id)).toBe(true);
+  });
+
+  it("still scopes a candidate's own list to their account", async () => {
+    const me = await call("/auth/me", { token });
+    const seen = await call("/applications/me", { token, sid: session() });
+    expect(seen.status).toBe(200);
+    expect(seen.data.applications.every((app) => app.user_id === me.data.user.user_id)).toBe(true);
   });
 });

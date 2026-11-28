@@ -15,7 +15,11 @@ export function blogRoutes(pool) {
   }));
 
   router.get("/:slug", wrap(async (req, res) => {
-    const post = await repo.getPost(String(req.params.slug).slice(0, 300), req.sessionId);
+    const slug = String(req.params.slug).slice(0, 300);
+    // Postgres rejects a null byte in a text parameter, and a slug can never
+    // contain one, so answer the honest 404 instead of letting the driver 500.
+    if (slug.includes("\0")) throw notFound("post not found");
+    const post = await repo.getPost(slug, req.sessionId);
     if (!post) throw notFound("post not found");
     res.json({ post });
   }));
